@@ -76,7 +76,7 @@ export function parseFeatureFile(content: string): DiscoveredFile | undefined {
 			continue;
 		}
 
-		// Строка тегов: @smoke @tree — копим для следующего сценария
+		// Строка тегов: @smoke @tree — копим для следующего сценария или функционала
 		if (trimmed.startsWith('@')) {
 			const tags = trimmed
 				.split(/\s+/)

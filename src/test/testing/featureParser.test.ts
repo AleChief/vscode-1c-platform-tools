@@ -79,7 +79,7 @@ suite('featureParser', () => {
 
 	test('теги функционала достаются всем его сценариям без повторов', () => {
 		const content = [
-			'@smoke',
+			'@smoke @sales',
 			'Функционал: Заказы',
 			'',
 			'@fast @smoke',
@@ -90,8 +90,8 @@ suite('featureParser', () => {
 
 		const result = parseFeatureFile(content);
 		assert.ok(result);
-		assert.deepStrictEqual(result.cases[0].tags, ['fast', 'smoke']);
-		assert.deepStrictEqual(result.cases[1].tags, ['smoke']);
+		assert.deepStrictEqual(result.cases[0].tags, ['fast', 'smoke', 'sales']);
+		assert.deepStrictEqual(result.cases[1].tags, ['smoke', 'sales']);
 	});
 
 	test('различает Сценарий и Структура сценария', () => {
