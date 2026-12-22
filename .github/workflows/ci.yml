@@ -4,15 +4,58 @@ on:
 permissions:
   contents: read
 jobs:
-  focus:
-    name: ${{ matrix.variant }} ${{ matrix.shard }}
+  full:
+    name: полный ${{ matrix.side }} ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { side: wrap, ref: 273bfc97a4075240cb941a4c4e419da10512bbc5, shard: 1 }
+          - { side: wrap, ref: 273bfc97a4075240cb941a4c4e419da10512bbc5, shard: 2 }
+          - { side: wrap, ref: 273bfc97a4075240cb941a4c4e419da10512bbc5, shard: 3 }
+          - { side: wrap, ref: 273bfc97a4075240cb941a4c4e419da10512bbc5, shard: 4 }
+          - { side: wrap, ref: 273bfc97a4075240cb941a4c4e419da10512bbc5, shard: 5 }
+          - { side: wrap, ref: 273bfc97a4075240cb941a4c4e419da10512bbc5, shard: 6 }
+          - { side: wrap, ref: 273bfc97a4075240cb941a4c4e419da10512bbc5, shard: 7 }
+          - { side: wrap, ref: 273bfc97a4075240cb941a4c4e419da10512bbc5, shard: 8 }
+          - { side: wrap, ref: 273bfc97a4075240cb941a4c4e419da10512bbc5, shard: 9 }
+          - { side: wrap, ref: 273bfc97a4075240cb941a4c4e419da10512bbc5, shard: 10 }
+          - { side: wrap, ref: 273bfc97a4075240cb941a4c4e419da10512bbc5, shard: 11 }
+          - { side: wrap, ref: 273bfc97a4075240cb941a4c4e419da10512bbc5, shard: 12 }
+          - { side: base, ref: 295290318ade34c00c0f4cddc9cd52b74ac18c13, shard: 1 }
+          - { side: base, ref: 295290318ade34c00c0f4cddc9cd52b74ac18c13, shard: 2 }
+          - { side: base, ref: 295290318ade34c00c0f4cddc9cd52b74ac18c13, shard: 3 }
+          - { side: base, ref: 295290318ade34c00c0f4cddc9cd52b74ac18c13, shard: 4 }
+          - { side: base, ref: 295290318ade34c00c0f4cddc9cd52b74ac18c13, shard: 5 }
+          - { side: base, ref: 295290318ade34c00c0f4cddc9cd52b74ac18c13, shard: 6 }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run compile
+      - name: Восемь полных прогонов
+        run: |
+          fail=0
+          for i in 1 2 3 4 5 6 7 8; do
+            xvfb-run -a node_modules/.bin/vscode-test > log.txt 2>&1 || { fail=$((fail+1)); echo "ПАДЕНИЕ $i"; grep -aA14 -E '^ +[0-9]+ failing' log.txt | cut -c1-200; }
+            grep -aoE '^ +[0-9]+ passing' log.txt
+          done
+          echo "ИТОГО ${{ matrix.side }}: падений $fail из 8"
+  fresh:
+    name: свежий ${{ matrix.wrap == '1' && 'wrap' || 'base' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        variant: [base, wrap]
-        shard: [1, 2]
+        wrap: ['0', '1']
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -23,16 +66,14 @@ jobs:
       - run: npm run compile
       - run: npx tsc -p . --outDir out
       - run: cp src/test/spreadsheet/editCells.base.js src/test/spreadsheet/editCells.js
-      - name: Первый и следующие повторы
+      - name: Свежий VS Code
         env:
-          WRAP: ${{ matrix.variant == 'wrap' && '1' || '0' }}
+          WRAP: ${{ matrix.wrap }}
+          REPEATS: '3'
         run: |
-          export REPEATS=3
-          for k in 1 2 3 4; do
+          for k in $(seq 1 24); do
             xvfb-run -a npx vscode-test --run out/test/spreadsheet/spreadsheetEditor.test.js > log.txt 2>&1 || true
-            echo "СВЕЖИЙ $k: $(grep -aoE 'ВРЕМЯ [0-9]+ [0-9]+' log.txt | paste -sd' ') таймаутов $(grep -ac 'Error: Timeout' log.txt) потерян $(grep -ac 'Error: .*ПОТЕРЯН' log.txt)"
+            echo "СВЕЖИЙ $k: завис $(grep -aoE '^ЗАВИС [0-9]+' log.txt | paste -sd' ') потерян $(grep -ac 'Error: .*ПОТЕРЯН' log.txt)"
+            [ $k -le 8 ] && sed -n '/^ЗАВИС/,/^КОНЕЦ/p' log.txt | cut -c1-400
           done
-          export REPEATS=300
-          xvfb-run -a npx vscode-test --run out/test/spreadsheet/spreadsheetEditor.test.js > log.txt 2>&1 || true
-          echo "ДЛИННЫЙ: $(grep -aoE '[0-9]+ (passing|failing)' log.txt | paste -sd' ') таймаутов $(grep -ac 'Error: Timeout' log.txt) потерян $(grep -ac 'Error: .*ПОТЕРЯН' log.txt)"
-          grep -a TRACE log.txt | sed 's/@[0-9]*//g' | sort | uniq -c | sort -rn | head -5
+          true

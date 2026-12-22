@@ -8,7 +8,7 @@ import { fixturePath } from '../fixtures/helpers/fixturePath';
 suite('Редактор табличного документа', () => {
 	for (let i = 1; i <= Number(process.env.REPEATS ?? '1'); i++) {
 	test('повтор ' + i, async function () {
-		this.timeout(90000);
+		this.timeout(8000);
 		const started = Date.now();
 		const { sheet, version } = JSON.parse(
 			fs.readFileSync(fixturePath('spreadsheet', 'invoice.json'), 'utf8')
@@ -17,13 +17,28 @@ suite('Редактор табличного документа', () => {
 		const html = renderSpreadsheetHtml(sheet, 'Накладная', 'test', dir, version);
 		const scenario = fs.readFileSync(fixturePath('..', 'spreadsheet', 'editCells.js'), 'utf8');
 		const panel = vscode.window.createWebviewPanel('testSpreadsheet', 'Накладная', vscode.ViewColumn.Active, { enableScripts: true });
+		const lines: string[] = [];
+		const log = (text: string) => lines.push(`${Date.now() - started} ${text}`);
+		const subs = [
+			panel.onDidChangeViewState((e) => log(`панель visible=${e.webviewPanel.visible} active=${e.webviewPanel.active}`)),
+			vscode.window.onDidChangeWindowState((e) => log(`окно focused=${e.focused}`)),
+			vscode.window.tabGroups.onDidChangeTabs((e) => log('вкладки +' + e.opened.map((x) => x.label).join('|') + ' -' + e.closed.map((x) => x.label).join('|') + ' ~' + e.changed.map((x) => x.label).join('|'))),
+		];
+		log(`старт visible=${panel.visible} active=${panel.active} окно=${vscode.window.state.focused}`);
+		const beat = `
+const dbg = []; const dmark = (n) => dbg.push(n + '@' + Math.round(performance.now()));
+for (const t of ['focus', 'blur', 'load']) { window.addEventListener(t, () => dmark('win.' + t)); }
+for (const t of ['focusin', 'focusout']) { document.addEventListener(t, (e) => dmark(t + '.' + e.target.tagName)); }
+const beat = () => vscodeApi.postMessage({ type: 'trace', text: 'hasFocus=' + document.hasFocus() + ' vis=' + document.visibilityState + ' active=' + document.activeElement?.tagName + ' ' + dbg.splice(0).join(',') });
+setTimeout(beat, 300); setInterval(beat, 1500);`;
 		try {
 			const selections: number[][] = [];
 			const result = await new Promise<string>((resolve, reject) => {
 				let rejected = false;
 				panel.webview.onDidReceiveMessage((message) => {
+					if (message.type !== 'trace') { log('сообщение ' + message.type + ' ' + (message.row ?? message.error ?? '')); }
 					if (message.type === 'trace') {
-						console.log('TRACE ' + message.text);
+						log('стр ' + message.text);
 					} else if (message.type === 'select') {
 						selections.push([message.row, message.column]);
 					} else if (message.type === 'setText') {
@@ -41,12 +56,14 @@ suite('Редактор табличного документа', () => {
 					}
 				});
 				panel.webview.html = process.env.WRAP === '1' ? html.replace('</script>', () =>
-					`\nwindow.addEventListener('load', () => setTimeout(() => {\n${scenario}}));</script>`) : html.replace('</script>', () => '\n' + scenario + '</script>');
+					`\n${beat}\nwindow.addEventListener('load', () => setTimeout(() => {\n${scenario}}));</script>`) : html.replace('</script>', () => '\n' + beat + '\n' + scenario + '</script>');
 			});
 			assert.deepEqual(selections, [[8, 1], [8, 5], [8, 1], [22, 1]]);
 			assert.equal(result, 'Получатель\nтовара:');
 		} finally {
+			subs.forEach((x) => x.dispose());
 			panel.dispose();
+			if (Date.now() - started > 6000) { console.log(`ЗАВИС ${i}\n    ` + lines.join('\n    ') + '\nКОНЕЦ'); }
 			console.log(`ВРЕМЯ ${i} ${Date.now() - started}`);
 		}
 	});
