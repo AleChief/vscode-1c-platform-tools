@@ -195,3 +195,5 @@ function classesForNode(node: ErNode): string {
 export function nodeIdToKey(id: string): string {
 	return id.startsWith('n:') ? id.slice(2) : id;
 }
+
+export const probeTypeError: number = "строка";
