@@ -10,18 +10,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [base, branch]
-        shard: [1, 2, 3, 4]
+        side: [base]
+        shard: [1, 2, 3, 4, 5, 6]
         include:
           - side: base
             ref: ff4c2045
-          - side: branch
-            ref: 6c3d3519
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - run: git fetch origin fix/packages-watch-removal && git checkout ${{ matrix.ref }}
       - uses: actions/setup-node@v7
         with:
           node-version: '20'
@@ -31,5 +28,5 @@ jobs:
       - name: Полный набор, шесть повторов
         run: |
           fail=0
-          for i in 1 2 3 4 5 6; do xvfb-run -a node_modules/.bin/vscode-test > log.txt 2>&1 || { fail=$((fail+1)); grep -aE "^ +[0-9]+\) " log.txt | sort -u; }; done
-          echo "ИТОГО ${{ matrix.side }}: падений $fail из 6"
+          for i in 1 2 3 4 5 6 7 8; do xvfb-run -a node_modules/.bin/vscode-test > log.txt 2>&1 || { fail=$((fail+1)); grep -aE "^ +[0-9]+\) |ДИАГНОСТИКА" log.txt | sort -u; }; done
+          echo "ИТОГО ${{ matrix.side }}: падений $fail из 8"

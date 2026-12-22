@@ -18,13 +18,20 @@ function enter(editor) {
 }
 
 window.addEventListener('error', (event) => vscodeApi.postMessage({ type: 'error', error: event.message }));
+const trace = [];
+for (const type of ['focusin', 'focusout']) {
+	document.addEventListener(type, (event) => trace.push(type + ':' + event.target.tagName + '@' + Math.round(performance.now())));
+}
+for (const type of ['focus', 'blur', 'load']) {
+	window.addEventListener(type, () => trace.push('window.' + type + '@' + Math.round(performance.now())));
+}
 enter(editCell(8, 'Поставщик'));
 const second = editCell(22, 'Получатель');
 const searchField = document.querySelector('input[type="search"]');
 window.addEventListener('message', ({ data }) => {
 	if (data.type === 'cellSaved') {
 		if (document.activeElement !== second || second.value !== 'Получатель') {
-			throw new Error('После записи первой ячейки потерян ввод во второй');
+			throw new Error('ДИАГНОСТИКА active=' + document.activeElement?.tagName + '.' + document.activeElement?.className + ' value=' + second.value + ' connected=' + second.isConnected + ' readOnly=' + second.readOnly + ' hasFocus=' + document.hasFocus() + ' vis=' + document.visibilityState + ' log=' + trace.join(','));
 		}
 		second.value += '\nтовара';
 		searchField.focus();
