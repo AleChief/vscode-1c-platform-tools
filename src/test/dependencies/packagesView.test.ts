@@ -125,11 +125,8 @@ suite('пакеты: панель', () => {
 
 	test('панель замечает удаление и возврат каталога пакетов целиком', async function () {
 		this.timeout(60_000);
-		const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-		assert.ok(workspaceRoot);
-		const base = path.join(workspaceRoot, 'out');
-		fs.mkdirSync(base, { recursive: true });
-		const root = fs.mkdtempSync(path.join(base, 'packages-watch-'));
+		// Каталог сборки лежит в рабочей области: события приходят от её наблюдателя
+		const root = fs.mkdtempSync(path.join(__dirname, 'packages-watch-'));
 		const modules = path.join(root, 'oscript_modules');
 		const spare = path.join(root, 'spare');
 		const metadata = path.join(modules, 'logos', 'opm-metadata.xml');
