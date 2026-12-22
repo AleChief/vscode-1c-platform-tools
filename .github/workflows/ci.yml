@@ -4,24 +4,32 @@ on:
 permissions:
   contents: read
 jobs:
-  red:
-    name: без правки ${{ matrix.os }}
+  probe:
+    name: ${{ matrix.side }} ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        side: [без правки, с правкой]
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Правки
+        if: matrix.side == 'с правкой'
+        run: |
+          git fetch origin 7386ff64cc115c481bf03906abb879c2a60ca082 040a7586fde3f9d26591fc5ffea7878fa4c61bad
+          git checkout 7386ff64cc115c481bf03906abb879c2a60ca082 -- src/features/todo/todoScanner.ts
+          git checkout 040a7586fde3f9d26591fc5ffea7878fa4c61bad -- src/shared/pipelines/pipelineTypes.ts
       - uses: actions/setup-node@v7
         with:
           node-version: '20'
           cache: 'npm'
       - run: npm ci
       - run: npm run compile
-      - run: npx tsc -p . --outDir out || true
-        shell: bash
-      - name: Новые тесты без правки
+      - run: npx tsc -p . --outDir out
+      - name: Новые тесты
         shell: bash
         run: |
           X=""; [ "$RUNNER_OS" = Linux ] && X="xvfb-run -a"

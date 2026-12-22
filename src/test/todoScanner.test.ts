@@ -33,24 +33,43 @@ suite('список дел: скан проектов', () => {
 		);
 	};
 
-	test('тег на русском из настройки находится без учёта регистра, как и латинский', async () => {
+	test('тег на русском из настройки находится без учёта регистра, как и латинский', async function () {
+		this.timeout(60_000);
 		await vscode.workspace.getConfiguration('1c-platform-tools').update('todo.tags', ['TODO', 'СДЕЛАТЬ'], vscode.ConfigurationTarget.Workspace);
 
-		assert.deepStrictEqual(scanText(['// TODO: первое', '// СДЕЛАТЬ: второе', '// todo третье', '//сделать четвёртое']), [
+		assert.deepStrictEqual(scanText([
+			'// TODO: первое',
+			'// СДЕЛАТЬ: второе',
+			'// todo третье',
+			'//сделать четвёртое',
+			'СделатьКопию(); // Сделать пятое',
+		]), [
 			'TODO:1 первое',
 			'СДЕЛАТЬ:2 второе',
 			'TODO:3 третье',
 			'СДЕЛАТЬ:4 четвёртое',
+			'СДЕЛАТЬ:5 пятое',
 		]);
 	});
 
-	test('тег внутри слова не считается делом ни в латинице, ни в кириллице', async () => {
+	test('тег внутри слова не считается делом ни в латинице, ни в кириллице', async function () {
+		this.timeout(60_000);
 		await vscode.workspace.getConfiguration('1c-platform-tools').update('todo.tags', ['BUG', 'СДЕЛАТЬ'], vscode.ConfigurationTarget.Workspace);
 
 		assert.deepStrictEqual(
 			scanText(['// ОтладкаBUG текст', '// BUGи текст', '// DEBUG текст', '// BUG_1 текст', '// НЕСДЕЛАТЬ текст', '// (BUG) текст']),
 			['BUG:6 ) текст']
 		);
+	});
+
+	test('пустой тег ничего не находит, тег с двоеточием находится перед словом', async function () {
+		this.timeout(60_000);
+		const lines = ['// TODO:первое', '// просто текст'];
+		await vscode.workspace.getConfiguration('1c-platform-tools').update('todo.tags', ['', 'TODO:'], vscode.ConfigurationTarget.Workspace);
+		assert.deepStrictEqual(scanText(lines), ['TODO::1 первое']);
+
+		await vscode.workspace.getConfiguration('1c-platform-tools').update('todo.tags', [], vscode.ConfigurationTarget.Workspace);
+		assert.deepStrictEqual(scanText(lines), []);
 	});
 
 	test('маска с ./ или обратной косой чертой: файл сверяется с ней так же, как ищет скан', async function () {
