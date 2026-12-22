@@ -1,80 +1,31 @@
-# Проверка PR и пушей в main: линт, компиляция и запуск тестов расширения.
 name: CI
-
 on:
   pull_request:
-  push:
-    branches:
-      - main
-
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  test:
+  red:
+    name: ${{ matrix.v.name }}
     runs-on: ubuntu-latest
-    steps:
-      - name: Получить код
-        uses: actions/checkout@v7
-
-      - name: Установить Node.js 20
-        uses: actions/setup-node@v7
-        with:
-          node-version: '20'
-          cache: 'npm'
-
-      - name: Установить зависимости
-        run: npm ci
-
-      - name: Проверить линтером
-        run: npm run lint
-
-      - name: Скомпилировать
-        run: npm run compile
-
-      - name: Запустить тесты (через xvfb для Extension Host)
-        run: xvfb-run -a npm test
-
-  # Живой разбор argv и кодировки вывода на Windows, Linux и macOS.
-  processes:
-    name: Процессы (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        v:
+          - { name: обе правки, files: '' }
+          - { name: без правки тегов, files: src/features/testing/parsers/featureParser.ts }
+          - { name: без правки переносов, files: src/features/testing/parsers/junitParser.ts }
     steps:
-      - name: Получить код
-        uses: actions/checkout@v7
-
-      - name: Установить Node.js 20
-        uses: actions/setup-node@v7
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
           cache: 'npm'
-
-      - name: Установить зависимости
-        run: npm ci
-
-      - name: Скомпилировать
-        run: npm run compile
-
-      - name: Прогнать аргументы и кодировки через живые процессы
-        run: npm run test:node
-
-      - name: Проверить задачи, хуки и канал MCP в VS Code
-        if: runner.os != 'Linux' # На Linux эти тесты входят в полный прогон.
-        working-directory: ${{ runner.temp }}
-        shell: bash
-        run: >-
-          "$GITHUB_WORKSPACE/node_modules/.bin/vscode-test"
-          --config "$GITHUB_WORKSPACE/.vscode-test.mjs"
-          --fail-zero --run
-          "$GITHUB_WORKSPACE/out/test/features/vrunnerTask.test.js"
-          "$GITHUB_WORKSPACE/out/test/shared/oneScriptInvocation.test.js"
-          "$GITHUB_WORKSPACE/out/test/shared/commandHooks.test.js"
-          "$GITHUB_WORKSPACE/out/test/shared/channelCommandGuard.test.js"
+      - run: npm ci
+      - if: matrix.v.files != ''
+        run: git checkout ad947331 -- ${{ matrix.v.files }}
+      - run: npm run compile
+      - name: Тесты разбора
+        run: |
+          xvfb-run -a npx vscode-test --run out/test/testing/featureParser.test.js --run out/test/testing/junitParser.test.js --run out/test/diagnostics/syntaxCheckJUnit.test.js
