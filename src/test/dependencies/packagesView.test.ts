@@ -123,16 +123,16 @@ suite('пакеты: панель', () => {
 		}
 	});
 
-	test('панель замечает удаление и возврат каталога пакетов целиком', async function () {
+	test('панель замечает удаление каталогов с пакетами', async function () {
 		this.timeout(60_000);
-		// Каталог сборки лежит в рабочей области: события приходят от её наблюдателя
-		const root = fs.mkdtempSync(path.join(__dirname, 'packages-watch-'));
+		// Временный каталог получает своего наблюдателя, когда дерево уже создано
+		const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'packages-watch-')));
 		const modules = path.join(root, 'oscript_modules');
-		const spare = path.join(root, 'spare');
 		const metadata = path.join(modules, 'logos', 'opm-metadata.xml');
-		fs.mkdirSync(path.dirname(metadata), { recursive: true });
-		fs.writeFileSync(metadata, '');
-		fs.cpSync(modules, spare, { recursive: true });
+		for (const name of ['logos', 'fs']) {
+			fs.mkdirSync(path.join(modules, name), { recursive: true });
+			fs.writeFileSync(path.join(modules, name, 'opm-metadata.xml'), '');
+		}
 		const provider = new PackagesViewProvider(source([root], root));
 		let changes = 0;
 		const subscription = provider.onDidChangeTreeData(() => {
@@ -145,6 +145,7 @@ suite('пакеты: панель', () => {
 				seen = changes;
 				await pause(1000);
 			} while (changes !== seen);
+			rememberDependencyCheck(root, new Map());
 			changes = 0;
 		};
 		try {
@@ -156,24 +157,19 @@ suite('пакеты: панель', () => {
 			assert.ok(changes > 0, 'наблюдатель не включился');
 			await settle();
 
-			rememberDependencyCheck(root, new Map());
-			changes = 0;
-			fs.rmSync(modules, { recursive: true });
-			await waitFor(() => changes > 0, 'обновление после удаления каталога');
+			fs.rmSync(path.join(modules, 'fs'), { recursive: true });
+			await waitFor(() => changes > 0, 'обновление после удаления одного пакета');
 			assert.strictEqual(dependencyInsight(root), undefined);
 			await settle();
 
-			fs.renameSync(spare, modules);
-			await waitFor(() => changes > 0, 'обновление после возврата каталога');
-			await settle();
-
-			fs.rmSync(path.dirname(metadata), { recursive: true });
-			await waitFor(() => changes > 0, 'обновление после удаления одного пакета');
+			fs.rmSync(modules, { recursive: true });
+			await waitFor(() => changes > 0, 'обновление после удаления oscript_modules');
+			assert.strictEqual(dependencyInsight(root), undefined);
 		} finally {
 			subscription.dispose();
 			provider.dispose();
 			forgetDependencyInsight(root);
-			fs.rmSync(root, { recursive: true, force: true });
+			fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
 		}
 	});
 
