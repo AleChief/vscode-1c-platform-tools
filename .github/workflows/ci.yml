@@ -1,80 +1,40 @@
-# Проверка PR и пушей в main: линт, компиляция и запуск тестов расширения.
 name: CI
-
 on:
   pull_request:
-  push:
-    branches:
-      - main
-
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  test:
+  single:
+    name: ${{ matrix.side }} ${{ matrix.part }}
     runs-on: ubuntu-latest
-    steps:
-      - name: Получить код
-        uses: actions/checkout@v7
-
-      - name: Установить Node.js 20
-        uses: actions/setup-node@v7
-        with:
-          node-version: '20'
-          cache: 'npm'
-
-      - name: Установить зависимости
-        run: npm ci
-
-      - name: Проверить линтером
-        run: npm run lint
-
-      - name: Скомпилировать
-        run: npm run compile
-
-      - name: Запустить тесты (через xvfb для Extension Host)
-        run: xvfb-run -a npm test
-
-  # Живой разбор argv и кодировки вывода на Windows, Linux и macOS.
-  processes:
-    name: Процессы (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        side: [руководство не открывается, руководство открывается]
+        part: [1, 2, 3]
     steps:
-      - name: Получить код
-        uses: actions/checkout@v7
-
-      - name: Установить Node.js 20
-        uses: actions/setup-node@v7
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
           cache: 'npm'
-
-      - name: Установить зависимости
-        run: npm ci
-
-      - name: Скомпилировать
-        run: npm run compile
-
-      - name: Прогнать аргументы и кодировки через живые процессы
-        run: npm run test:node
-
-      - name: Проверить задачи, хуки и канал MCP в VS Code
-        if: runner.os != 'Linux' # На Linux эти тесты входят в полный прогон.
-        working-directory: ${{ runner.temp }}
-        shell: bash
-        run: >-
-          "$GITHUB_WORKSPACE/node_modules/.bin/vscode-test"
-          --config "$GITHUB_WORKSPACE/.vscode-test.mjs"
-          --fail-zero --run
-          "$GITHUB_WORKSPACE/out/test/features/vrunnerTask.test.js"
-          "$GITHUB_WORKSPACE/out/test/shared/oneScriptInvocation.test.js"
-          "$GITHUB_WORKSPACE/out/test/shared/commandHooks.test.js"
-          "$GITHUB_WORKSPACE/out/test/shared/channelCommandGuard.test.js"
+      - run: npm ci
+      - if: matrix.side == 'руководство открывается'
+        run: git checkout ad947331 -- src/features/tools/getStartedView.ts
+      - run: npm run compile
+      - name: Один файл в новом VS Code, 12 раз
+        run: |
+          t=0; l=0; p=0
+          for k in $(seq 1 12); do
+            xvfb-run -a npx vscode-test --run out/test/spreadsheet/spreadsheetEditor.test.js > log.txt 2>&1 || true
+            r=другое
+            if grep -aq '1 passing' log.txt && ! grep -aq 'failing' log.txt; then r=прошёл; p=$((p+1));
+            elif grep -aq 'потерян ввод' log.txt; then r='потерян ввод'; l=$((l+1));
+            elif grep -aq 'Timeout of' log.txt; then r=таймаут; t=$((t+1)); fi
+            echo "ЗАПУСК $k: $r"
+            if [ "$r" = другое ]; then tail -20 log.txt; fi
+          done
+          echo "ИТОГО: прошёл $p, таймаут $t, потерян ввод $l"

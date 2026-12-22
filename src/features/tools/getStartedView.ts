@@ -427,7 +427,7 @@ export function registerGetStarted(context: vscode.ExtensionContext): void {
  * @param context - контекст расширения
  */
 export function showGetStartedOnFirstRun(context: vscode.ExtensionContext): void {
-	if (context.globalState.get(WELCOMED_KEY)) {
+	if (context.extensionMode === vscode.ExtensionMode.Test || context.globalState.get(WELCOMED_KEY)) {
 		return;
 	}
 	void context.globalState.update(WELCOMED_KEY, true);
