@@ -20,7 +20,9 @@ suite('Редактор табличного документа', () => {
 			const result = await new Promise<string>((resolve, reject) => {
 				let rejected = false;
 				panel.webview.onDidReceiveMessage((message) => {
-					if (message.type === 'select') {
+					if (message.type === 'trace') {
+						console.log('TRACE ' + message.text);
+					} else if (message.type === 'select') {
 						selections.push([message.row, message.column]);
 					} else if (message.type === 'setText') {
 						const { row, column } = message;
