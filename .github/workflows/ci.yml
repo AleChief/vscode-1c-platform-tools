@@ -27,7 +27,8 @@ jobs:
       - run: npm run compile
       - run: cp src/test/spreadsheet/editCells.base.js src/test/spreadsheet/editCells.js
       - if: matrix.v.none == '1'
-        run: sed -i '0,/{/s//{\n"workbench.startupEditor": "none",/' .vscode/settings.json
+        run: |
+          sed -i '0,/{/s//{\n"workbench.startupEditor": "none",/' .vscode/settings.json
       - name: Новый VS Code
         env:
           WRAP: ${{ matrix.v.wrap }}
