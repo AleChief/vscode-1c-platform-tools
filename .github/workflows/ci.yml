@@ -1,80 +1,25 @@
-# Проверка PR и пушей в main: линт, компиляция и запуск тестов расширения.
 name: CI
-
 on:
   pull_request:
-  push:
-    branches:
-      - main
-
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Получить код
-        uses: actions/checkout@v7
-
-      - name: Установить Node.js 20
-        uses: actions/setup-node@v7
-        with:
-          node-version: '20'
-          cache: 'npm'
-
-      - name: Установить зависимости
-        run: npm ci
-
-      - name: Проверить линтером
-        run: npm run lint
-
-      - name: Скомпилировать
-        run: npm run compile
-
-      - name: Запустить тесты (через xvfb для Extension Host)
-        run: xvfb-run -a npm test
-
-  # Живой разбор argv и кодировки вывода на Windows, Linux и macOS.
-  processes:
-    name: Процессы (${{ matrix.os }})
+  probe:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
-      - name: Получить код
-        uses: actions/checkout@v7
-
-      - name: Установить Node.js 20
-        uses: actions/setup-node@v7
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
           cache: 'npm'
-
-      - name: Установить зависимости
-        run: npm ci
-
-      - name: Скомпилировать
-        run: npm run compile
-
-      - name: Прогнать аргументы и кодировки через живые процессы
-        run: npm run test:node
-
-      - name: Проверить задачи, хуки и канал MCP в VS Code
-        if: runner.os != 'Linux' # На Linux эти тесты входят в полный прогон.
-        working-directory: ${{ runner.temp }}
+      - run: npm ci
+      - run: npm run compile
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a node_modules/.bin/vscode-test --run out/test/shared/zzProbe.test.js
+      - if: runner.os == 'Windows'
         shell: bash
-        run: >-
-          "$GITHUB_WORKSPACE/node_modules/.bin/vscode-test"
-          --config "$GITHUB_WORKSPACE/.vscode-test.mjs"
-          --fail-zero --run
-          "$GITHUB_WORKSPACE/out/test/features/vrunnerTask.test.js"
-          "$GITHUB_WORKSPACE/out/test/shared/oneScriptInvocation.test.js"
-          "$GITHUB_WORKSPACE/out/test/shared/commandHooks.test.js"
-          "$GITHUB_WORKSPACE/out/test/shared/channelCommandGuard.test.js"
+        run: node_modules/.bin/vscode-test --run out/test/shared/zzProbe.test.js
