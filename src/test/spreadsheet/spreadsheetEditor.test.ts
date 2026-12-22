@@ -24,6 +24,7 @@ suite('Редактор табличного документа', () => {
 			vscode.window.onDidChangeWindowState((e) => log(`окно focused=${e.focused}`)),
 			vscode.window.tabGroups.onDidChangeTabs((e) => log('вкладки +' + e.opened.map((x) => x.label).join('|') + ' -' + e.closed.map((x) => x.label).join('|') + ' ~' + e.changed.map((x) => x.label).join('|'))),
 		];
+		const dump = setTimeout(() => console.log(`ЗАВИС ${i}\n    ` + lines.join('\n    ') + '\nКОНЕЦ'), 6500);
 		log(`старт visible=${panel.visible} active=${panel.active} окно=${vscode.window.state.focused}`);
 		const beat = process.env.BEAT === '0' ? '' : `
 const dbg = []; const dmark = (n) => dbg.push(n + '@' + Math.round(performance.now()));
@@ -63,7 +64,7 @@ setTimeout(beat, 300); setInterval(beat, 1500);`;
 		} finally {
 			subs.forEach((x) => x.dispose());
 			panel.dispose();
-			if (Date.now() - started > 6000) { console.log(`ЗАВИС ${i}\n    ` + lines.join('\n    ') + '\nКОНЕЦ'); }
+			clearTimeout(dump);
 			console.log(`ВРЕМЯ ${i} ${Date.now() - started}`);
 		}
 	});

@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         wrap: ['0', '1']
-        beat: ['0', '1']
+        beat: ['1']
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -29,7 +29,7 @@ jobs:
           BEAT: ${{ matrix.beat }}
           REPEATS: '3'
         run: |
-          for k in $(seq 1 16); do
+          for k in $(seq 1 8); do
             xvfb-run -a npx vscode-test --run out/test/spreadsheet/spreadsheetEditor.test.js > log.txt 2>&1 || true
             echo "СВЕЖИЙ $k: $(grep -aoE '[0-9]+ (passing|failing)' log.txt | paste -sd' ') таймаут $(grep -ac 'Error: Timeout' log.txt) завис [$(grep -aoE 'ЗАВИС [0-9]+' log.txt | grep -oE '[0-9]+' | paste -sd,)] потерян $(grep -ac 'Error: .*ПОТЕРЯН' log.txt)"
             sed -n '/ЗАВИС/,/КОНЕЦ/p' log.txt | cut -c1-420
