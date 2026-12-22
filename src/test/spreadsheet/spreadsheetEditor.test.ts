@@ -8,7 +8,8 @@ import { fixturePath } from '../fixtures/helpers/fixturePath';
 suite('Редактор табличного документа', () => {
 	for (let i = 1; i <= Number(process.env.REPEATS ?? '1'); i++) {
 	test('повтор ' + i, async function () {
-		this.timeout(20000);
+		this.timeout(90000);
+		const started = Date.now();
 		const { sheet, version } = JSON.parse(
 			fs.readFileSync(fixturePath('spreadsheet', 'invoice.json'), 'utf8')
 		) as { sheet: SpreadsheetDto; version: string };
@@ -39,12 +40,14 @@ suite('Редактор табличного документа', () => {
 						reject(new Error(message.error));
 					}
 				});
-				panel.webview.html = html.replace('</script>', () => '\n' + scenario + '</script>');
+				panel.webview.html = process.env.WRAP === '1' ? html.replace('</script>', () =>
+					`\nwindow.addEventListener('load', () => setTimeout(() => {\n${scenario}}));</script>`) : html.replace('</script>', () => '\n' + scenario + '</script>');
 			});
 			assert.deepEqual(selections, [[8, 1], [8, 5], [8, 1], [22, 1]]);
 			assert.equal(result, 'Получатель\nтовара:');
 		} finally {
 			panel.dispose();
+			console.log(`ВРЕМЯ ${i} ${Date.now() - started}`);
 		}
 	});
 	}

@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [base, load, later]
+        variant: [base, wrap]
         shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
@@ -22,16 +22,17 @@ jobs:
       - run: npm ci
       - run: npm run compile
       - run: npx tsc -p . --outDir out
-      - run: cp src/test/spreadsheet/editCells.${{ matrix.variant }}.js src/test/spreadsheet/editCells.js
-      - name: Повторы в одном VS Code
+      - run: cp src/test/spreadsheet/editCells.base.js src/test/spreadsheet/editCells.js
+      - name: Первый и следующие повторы
         env:
-          REPEATS: '200'
+          WRAP: ${{ matrix.variant == 'wrap' && '1' || '0' }}
         run: |
-          for k in 1 2 3; do
-            xvfb-run -a npx vscode-test --run out/test/spreadsheet/spreadsheetEditor.test.js > log$k.txt 2>&1 || true
+          export REPEATS=3
+          for k in 1 2 3 4; do
+            xvfb-run -a npx vscode-test --run out/test/spreadsheet/spreadsheetEditor.test.js > log.txt 2>&1 || true
+            echo "СВЕЖИЙ $k: $(grep -aoE 'ВРЕМЯ [0-9]+ [0-9]+' log.txt | paste -sd' ') таймаутов $(grep -ac 'Error: Timeout' log.txt) потерян $(grep -ac 'Error: .*ПОТЕРЯН' log.txt)"
           done
-          cat log*.txt > log.txt
-          echo "ИТОГО ${{ matrix.variant }}: прошло $(grep -aoE '[0-9]+ passing' log.txt | paste -sd+) упало $(grep -aoE '[0-9]+ failing' log.txt | paste -sd+)"
-          echo "потерян ввод: $(grep -ac 'Error: .*ПОТЕРЯН' log.txt); таймаут: $(grep -ac 'Error: Timeout' log.txt)"
-          grep -a 'ПОТЕРЯН' log.txt | sort | uniq -c | sort -rn | head -5
-          grep -a TRACE log.txt | sed 's/@[0-9]*//g' | sort | uniq -c | sort -rn | head -8
+          export REPEATS=300
+          xvfb-run -a npx vscode-test --run out/test/spreadsheet/spreadsheetEditor.test.js > log.txt 2>&1 || true
+          echo "ДЛИННЫЙ: $(grep -aoE '[0-9]+ (passing|failing)' log.txt | paste -sd' ') таймаутов $(grep -ac 'Error: Timeout' log.txt) потерян $(grep -ac 'Error: .*ПОТЕРЯН' log.txt)"
+          grep -a TRACE log.txt | sed 's/@[0-9]*//g' | sort | uniq -c | sort -rn | head -5
