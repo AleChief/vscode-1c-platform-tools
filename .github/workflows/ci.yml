@@ -1,0 +1,30 @@
+name: CI
+on:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  probe:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run compile
+      - name: Тест панели пакетов, пять повторов
+        shell: bash
+        run: |
+          pre=""; [ "$RUNNER_OS" = "Linux" ] && pre="xvfb-run -a"
+          fail=0
+          for i in 1 2 3 4 5; do $pre node_modules/.bin/vscode-test --run out/test/dependencies/packagesView.test.js || fail=$((fail+1)); done
+          echo "ИТОГО: падений $fail из 5"; [ $fail -eq 0 ]
