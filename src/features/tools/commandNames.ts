@@ -203,17 +203,6 @@ export function getInitializeProjectStructureCommandName(): CommandNameAndTitle 
 	};
 }
 
-/**
- * Получить название и заголовок для команды настройки MCP для DebugMCP
- */
-export function getConfigureDebugMcpCommandName(): CommandNameAndTitle {
-	return {
-		id: '1c-platform-tools.mcp.configureDebugMcp',
-		name: 'Настроить MCP для DebugMCP',
-		title: 'Настроить MCP для DebugMCP'
-	};
-}
-
 function skillCommand(id: string, label: string): CommandNameAndTitle {
 	return { id, name: 'Навыки ' + label, title: 'Установить навыки ' + label };
 }
@@ -222,6 +211,11 @@ function skillCommand(id: string, label: string): CommandNameAndTitle {
 export const skillInstallCommands: Record<Source, CommandNameAndTitle> = {
 	'1cpt': skillCommand('1c-platform-tools.skills.add1cpt', '1Cpt'),
 	cc: skillCommand('1c-platform-tools.skills.addDevSkills', 'разработчика 1С'),
+	standards: {
+		id: '1c-platform-tools.skills.addDevRules',
+		name: 'Стандарты разработки 1С',
+		title: 'Установить навык «Стандарты разработки 1С»'
+	},
 	onescript: skillCommand('1c-platform-tools.skills.addOnescript', 'OneScript'),
 	vanessa: skillCommand('1c-platform-tools.skills.addVanessaAutomation', 'Vanessa Automation'),
 	yaxunit: skillCommand('1c-platform-tools.skills.addYaxunit', 'YAxUnit'),
