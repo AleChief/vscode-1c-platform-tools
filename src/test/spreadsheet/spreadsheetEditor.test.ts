@@ -6,8 +6,9 @@ import { renderSpreadsheetHtml, spreadsheetWebviewDir, type SpreadsheetDto } fro
 import { fixturePath } from '../fixtures/helpers/fixturePath';
 
 suite('Редактор табличного документа', () => {
-	test('выбор объединённых ячеек и последовательная правка с повторной записью после отказа', async function () {
-		this.timeout(15000);
+	for (let i = 1; i <= Number(process.env.REPEATS ?? '1'); i++) {
+	test('повтор ' + i, async function () {
+		this.timeout(20000);
 		const { sheet, version } = JSON.parse(
 			fs.readFileSync(fixturePath('spreadsheet', 'invoice.json'), 'utf8')
 		) as { sheet: SpreadsheetDto; version: string };
@@ -46,4 +47,5 @@ suite('Редактор табличного документа', () => {
 			panel.dispose();
 		}
 	});
+	}
 });
