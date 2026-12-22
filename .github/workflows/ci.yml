@@ -46,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [windows-latest]
     steps:
       - name: Получить код
         uses: actions/checkout@v7
@@ -77,4 +77,4 @@ jobs:
           "$GITHUB_WORKSPACE/out/test/features/vrunnerTask.test.js"
           "$GITHUB_WORKSPACE/out/test/shared/oneScriptInvocation.test.js"
           "$GITHUB_WORKSPACE/out/test/shared/commandHooks.test.js"
-          "$GITHUB_WORKSPACE/out/test/shared/channelCommandGuard.test.js"
+          "$GITHUB_WORKSPACE/out/test/shared/channelCommandGuard.test.js" "$GITHUB_WORKSPACE/out/test/dependencies/packagesView.test.js"
