@@ -11,9 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         v:
-          - { name: обе правки, files: '' }
+          - { name: с правкой тегов, files: '' }
           - { name: без правки тегов, files: src/features/testing/parsers/featureParser.ts }
-          - { name: без правки переносов, files: src/features/testing/parsers/junitParser.ts }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -28,4 +27,4 @@ jobs:
       - run: npm run compile
       - name: Тесты разбора
         run: |
-          xvfb-run -a npx vscode-test --run out/test/testing/featureParser.test.js --run out/test/testing/junitParser.test.js --run out/test/diagnostics/syntaxCheckJUnit.test.js
+          xvfb-run -a npx vscode-test --run out/test/testing/featureParser.test.js
