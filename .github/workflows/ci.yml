@@ -5,14 +5,20 @@ permissions:
   contents: read
 jobs:
   single:
-    name: ${{ matrix.side }} ${{ matrix.part }}
+    name: ${{ matrix.v.name }} ${{ matrix.v.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        side: [руководство не открывается, руководство открывается]
-        part: [1, 2, 3]
+        v:
+          - { name: чистый профиль без руководства, part: 1, clean: '1', guide: '0', base: '0' }
+          - { name: чистый профиль без руководства, part: 2, clean: '1', guide: '0', base: '0' }
+          - { name: чистый профиль без руководства, part: 3, clean: '1', guide: '0', base: '0' }
+          - { name: чистый профиль с руководством, part: 1, clean: '1', guide: '1', base: '0' }
+          - { name: повторный запуск без правки теста, part: 1, clean: '0', guide: '1', base: '1' }
+          - { name: повторный запуск без правки теста, part: 2, clean: '0', guide: '1', base: '1' }
+          - { name: повторный запуск без правки теста, part: 3, clean: '0', guide: '1', base: '1' }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -22,13 +28,16 @@ jobs:
           node-version: '20'
           cache: 'npm'
       - run: npm ci
-      - if: matrix.side == 'руководство открывается'
+      - if: matrix.v.guide == '1'
         run: git checkout ad947331 -- src/features/tools/getStartedView.ts
+      - if: matrix.v.base == '1'
+        run: git checkout ad947331 -- src/test/spreadsheet/spreadsheetEditor.test.ts
       - run: npm run compile
       - name: Один файл в новом VS Code, 12 раз
         run: |
           t=0; l=0; p=0
           for k in $(seq 1 12); do
+            if [ '${{ matrix.v.clean }}' = 1 ]; then rm -rf .vscode-test/user-data; fi
             xvfb-run -a npx vscode-test --run out/test/spreadsheet/spreadsheetEditor.test.js > log.txt 2>&1 || true
             r=другое
             if grep -aq '1 passing' log.txt && ! grep -aq 'failing' log.txt; then r=прошёл; p=$((p+1));
