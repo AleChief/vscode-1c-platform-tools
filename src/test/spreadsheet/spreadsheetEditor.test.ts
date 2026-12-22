@@ -25,7 +25,7 @@ suite('Редактор табличного документа', () => {
 			vscode.window.tabGroups.onDidChangeTabs((e) => log('вкладки +' + e.opened.map((x) => x.label).join('|') + ' -' + e.closed.map((x) => x.label).join('|') + ' ~' + e.changed.map((x) => x.label).join('|'))),
 		];
 		log(`старт visible=${panel.visible} active=${panel.active} окно=${vscode.window.state.focused}`);
-		const beat = `
+		const beat = process.env.BEAT === '0' ? '' : `
 const dbg = []; const dmark = (n) => dbg.push(n + '@' + Math.round(performance.now()));
 for (const t of ['focus', 'blur', 'load']) { window.addEventListener(t, () => dmark('win.' + t)); }
 for (const t of ['focusin', 'focusout']) { document.addEventListener(t, (e) => dmark(t + '.' + e.target.tagName)); }
