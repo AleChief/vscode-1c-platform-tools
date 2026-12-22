@@ -21,6 +21,36 @@ const describe = (entries: TodoEntry[], root: string) =>
 suite('список дел: скан проектов', () => {
 	teardown(async () => {
 		await vscode.workspace.getConfiguration('1c-platform-tools').update('todo.include', undefined, vscode.ConfigurationTarget.Workspace);
+		await vscode.workspace.getConfiguration('1c-platform-tools').update('todo.tags', undefined, vscode.ConfigurationTarget.Workspace);
+	});
+
+	/** Дела модуля с заданным текстом: тег, строка и сообщение. */
+	const scanText = (lines: string[]) => {
+		const uri = vscode.Uri.file(path.join(PROJECT, 'tests', 'Проверка.os'));
+		const document = { uri, getText: () => lines.join('\n') } as unknown as vscode.TextDocument;
+		return (scanTodoDocument({ root: PROJECT, excludeDirs: [SUB_PROJECT] }, document) ?? []).map(
+			(entry) => `${entry.tag}:${entry.line} ${entry.message}`
+		);
+	};
+
+	test('тег на русском из настройки находится без учёта регистра, как и латинский', async () => {
+		await vscode.workspace.getConfiguration('1c-platform-tools').update('todo.tags', ['TODO', 'СДЕЛАТЬ'], vscode.ConfigurationTarget.Workspace);
+
+		assert.deepStrictEqual(scanText(['// TODO: первое', '// СДЕЛАТЬ: второе', '// todo третье', '//сделать четвёртое']), [
+			'TODO:1 первое',
+			'СДЕЛАТЬ:2 второе',
+			'TODO:3 третье',
+			'СДЕЛАТЬ:4 четвёртое',
+		]);
+	});
+
+	test('тег внутри слова не считается делом ни в латинице, ни в кириллице', async () => {
+		await vscode.workspace.getConfiguration('1c-platform-tools').update('todo.tags', ['BUG', 'СДЕЛАТЬ'], vscode.ConfigurationTarget.Workspace);
+
+		assert.deepStrictEqual(
+			scanText(['// ОтладкаBUG текст', '// BUGи текст', '// DEBUG текст', '// BUG_1 текст', '// НЕСДЕЛАТЬ текст', '// (BUG) текст']),
+			['BUG:6 ) текст']
+		);
 	});
 
 	test('маска с ./ или обратной косой чертой: файл сверяется с ней так же, как ищет скан', async function () {
