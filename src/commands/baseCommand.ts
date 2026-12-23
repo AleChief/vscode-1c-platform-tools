@@ -14,6 +14,7 @@ import {
 	infobaseHolder,
 	keepsInfobaseAfterRun,
 } from '../shared/exclusiveInfobase';
+import { clearedByIbcmd, projectLostToIbcmd, type RunnerSettings } from '../shared/ibcmdOutput';
 import { DEFAULT_IB_CONNECTION, resolveFileIbAbsolutePath } from '../shared/ibConnectionPath';
 import { parseServerIbConnection } from '../shared/serverInfobase';
 import { currentRoot, runWithProject } from '../shared/workspaceProjects';
@@ -628,6 +629,10 @@ export abstract class BaseCommand {
 		if (!('intents' in bridged)) {
 			return bridged;
 		}
+		const refused = await this.refuseProjectLoss(bridged.intents, opts);
+		if (refused) {
+			return refused === 'blocked' ? undefined : refused;
+		}
 		const effective = bridged.intents[0];
 		const window = await this.openInfobaseWindow([effective], opts);
 		if (window === 'blocked') {
@@ -653,6 +658,67 @@ export abstract class BaseCommand {
 			? await this.runVRunner(steps[0], opts, terminalName, artifact, commandId, true, onComplete, bridged.output, finish, extras?.preface)
 			: await this.runVRunnerSequential(steps, opts, terminalName, commandId, true, onComplete, bridged.output, finish, extras?.preface);
 		return this.appendNotices(withArtifacts(result, extras?.artifacts), notices);
+	}
+
+	/**
+	 * Не запускает команду, перед которой vanessa-runner 3 с ibcmd удалил бы проект,
+	 * см. {@link projectLostToIbcmd}.
+	 *
+	 * @param intents - Намерения команды
+	 * @param opts - Опции выполнения
+	 * @returns undefined, если запускать можно; иначе ошибка агенту или 'blocked' после сообщения
+	 */
+	private async refuseProjectLoss(
+		intents: readonly VRunnerIntent[],
+		opts: CommandExecutionOptions | undefined
+	): Promise<StructuredCommandResult | 'blocked' | undefined> {
+		const root = this.vrunner.getWorkspaceRoot();
+		const runner = await this.ibcmdSettings(opts?.settingsFile);
+		const directory = root && runner && projectLostToIbcmd(intents, root, runner);
+		if (!directory) {
+			return undefined;
+		}
+		const message =
+			`Команда не запущена: с ibcmd vanessa-runner сначала удаляет каталог «${directory}», а в нём лежит проект. ` +
+			'Перенесите исходный код в отдельный каталог или отключите ibcmd в профиле запуска.';
+		return this.reportUnavailable(message, opts) ?? 'blocked';
+	}
+
+	/** Настройки, по которым vanessa-runner 3 решает, работать ли через ibcmd; у 2.x каталог не очищается. */
+	private async ibcmdSettings(settingsFile?: string): Promise<RunnerSettings | undefined> {
+		if (!(await this.vrunner.supportsVRunnerFeature('cli3'))) {
+			return undefined;
+		}
+		const file = settingsFile?.trim() || this.vrunner.getActiveEnvFile();
+		const { settings } = await this.vrunner.readSettingsLayers(file, 'v3');
+		return { settings, env: this.vrunner.launchEnv() };
+	}
+
+	/**
+	 * Спрашивает, можно ли очистить каталог, выбранный вручную: vanessa-runner 3 с ibcmd
+	 * удаляет его содержимое перед разборкой. Каталог с проектом дальше получит отказ.
+	 *
+	 * @param intent - Намерение разборки
+	 * @returns Промис, который разрешается true, если команду можно запускать
+	 */
+	protected async confirmIbcmdOutput(intent: VRunnerIntent): Promise<boolean> {
+		const root = this.vrunner.getWorkspaceRoot();
+		const runner = await this.ibcmdSettings();
+		const directory = root && runner && clearedByIbcmd(intent, root, runner);
+		if (!directory || projectLostToIbcmd([intent], root, runner) || (await this.activeSource(intent))?.format === 'edt') {
+			return true;
+		}
+		const entries = await fs.readdir(directory).catch(() => []);
+		if (entries.length === 0) {
+			return true;
+		}
+		const action = 'Удалить и разобрать';
+		const answer = await vscode.window.showWarningMessage(
+			`Удалить содержимое каталога «${directory}»? С ibcmd vanessa-runner очищает его перед разборкой.`,
+			{ modal: true },
+			action
+		);
+		return answer === action;
 	}
 
 	/**
@@ -1091,6 +1157,9 @@ export abstract class BaseCommand {
 		if (!(await this.vrunner.ensureProfileSettingsFile(true, settingsFile))) {
 			return;
 		}
+		if (await this.refuseProjectLoss(bridged.intents, settingsFile ? { settingsFile } : undefined)) {
+			return;
+		}
 		const { steps: argsList, intentEnds } = await this.vrunner.planIntentSteps(bridged.intents, settingsFile, ibConnection);
 		if (argsList.length === 0) {
 			return;
@@ -1148,6 +1217,10 @@ export abstract class BaseCommand {
 		}
 		if (!('intents' in bridged)) {
 			return bridged;
+		}
+		const refused = await this.refuseProjectLoss(bridged.intents, opts);
+		if (refused) {
+			return refused === 'blocked' ? undefined : refused;
 		}
 		const { steps, intentEnds, notices } = await this.vrunner.planIntentSteps(bridged.intents, opts?.settingsFile, opts?.ibConnection);
 		const window = await this.openInfobaseWindow(bridged.intents, opts, true);
