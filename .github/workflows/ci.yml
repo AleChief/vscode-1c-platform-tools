@@ -26,4 +26,6 @@ jobs:
           git checkout 4146a484 -- src/shared/environments.ts
           git diff --stat HEAD
       - run: npm run compile
-      - run: xvfb-run -a npx vscode-test --run out/test/shared/envProfiles.test.js; a=$?; node --test out/test/shared/environments.node.js \&\& exit $a
+      - run: xvfb-run -a npx vscode-test --run out/test/shared/envProfiles.test.js
+      - if: always()
+        run: node --test out/test/shared/environments.node.js
