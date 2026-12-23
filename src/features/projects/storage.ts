@@ -32,6 +32,13 @@ export class ProjectStorage {
 		return i >= 0 ? this.items.splice(i, 1)[0] : undefined;
 	}
 
+	/** Убирает видимый проект по имени и пути: и то и другое по отдельности может повторяться. */
+	removeVisible(name: string, rootPath: string): void {
+		const key = pathKey(rootPath);
+		const i = this.items.findIndex((p) => p.enabled && p.name === name && pathKey(expandHomePath(p.rootPath)) === key);
+		if (i >= 0) {this.items.splice(i, 1);}
+	}
+
 	rename(before: string, after: string): void {
 		const p = this.find(before);
 		if (p) {p.name = after;}
@@ -95,11 +102,14 @@ export class ProjectStorage {
 	load(): string {
 		if (!fs.existsSync(this.filePath)) {return '';}
 		try {
-			const raw = fs.readFileSync(this.filePath, 'utf8');
+			const text = fs.readFileSync(this.filePath, 'utf8');
+			const raw = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+			if (raw.trim() === '') {return '';}
 			const data = JSON.parse(raw) as unknown[];
-			if (!Array.isArray(data)) {return '';}
+			if (!Array.isArray(data)) {return 'в файле нет списка проектов';}
 			const first = data[0];
 			if (first && typeof first === 'object' && 'label' in (first as object)) {
+				this.items = [];
 				for (const el of data as Array<{ label: string; description: string }>) {
 					this.items.push(createProject(el.label, el.description));
 				}
