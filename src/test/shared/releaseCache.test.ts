@@ -127,6 +127,18 @@ suite('кэш внешнего компонента', () => {
 		assert.deepStrictEqual(versions(), [live, 'v1.0.0']);
 	});
 
+	test('каталог, который ставит другое живое окно, уборка не трогает', async () => {
+		const cacheDir = path.join(baseDir, spec.cacheSubdir);
+		const live = `v1.0.0-${process.ppid}-AbC123`;
+		for (const entry of [live, 'v1.0.0-999999999-AbC123']) {
+			fs.mkdirSync(path.join(cacheDir, entry), { recursive: true });
+		}
+
+		await installReleaseAsset(baseDir, spec, { tag: 'v1.0.0', assetName: 'файл.bin', sourceFile });
+
+		assert.deepStrictEqual(versions(), ['v1.0.0', live].sort());
+	});
+
 	test('первое обращение к кэшу за сеанс убирает прежние версии', async () => {
 		const cacheDir = path.join(baseDir, spec.cacheSubdir);
 		const assetPath = path.join(cacheDir, 'v1.1.0', 'файл.bin');
@@ -170,6 +182,37 @@ suite('кэш внешнего компонента', () => {
 			assert.strictEqual(requests, before, 'повторное обращение снова пошло в сеть');
 		});
 	}
+
+	test('загрузка заново: при неудаче остаётся прежняя версия, при успехе та же версия заменяется', async () => {
+		const installed = await installReleaseAsset(baseDir, spec, { tag: 'v1.1.0', assetName: 'файл.bin', sourceFile });
+		let download = (): Promise<Response> => Promise.reject(new Error('нет связи'));
+		let api = (): Promise<Response> => Promise.reject(new Error('нет сети'));
+		mock.method(globalThis, 'fetch', (url: string) => (url.startsWith('https://api.github.com/') ? api() : download()));
+
+		await assert.rejects(ensureReleaseComponent(baseDir, spec, 'token', true), /осталась в работе/);
+		await assert.rejects(ensureReleaseComponent(path.join(baseDir, 'пусто'), spec, 'token', true), /Компонент не загружен/);
+		api = () => Promise.resolve(release(published));
+		await assert.rejects(ensureReleaseComponent(baseDir, spec, 'token', true), /осталась в работе/);
+		assert.deepStrictEqual(await cachedReleaseComponent(baseDir, spec), installed);
+		assert.strictEqual(fs.readFileSync(installed.assetPath, 'utf8'), 'содержимое');
+
+		download = () => Promise.resolve(new Response('загружено заново'));
+		const refreshed = await ensureReleaseComponent(baseDir, spec, 'token', true);
+		assert.strictEqual(fs.readFileSync(refreshed.assetPath, 'utf8'), 'загружено заново');
+		assert.deepStrictEqual(await cachedReleaseComponent(baseDir, spec), refreshed);
+		assert.strictEqual(versions().length, 1);
+	});
+
+	test('сбой установки той же версии заново оставляет прежнюю', async () => {
+		const installed = await installReleaseAsset(baseDir, spec, { tag: 'v1.0.0', assetName: 'файл.bin', sourceFile });
+
+		await assert.rejects(
+			installReleaseAsset(baseDir, spec, { tag: 'v1.0.0', assetName: 'файл.bin', sourceFile: path.join(baseDir, 'нет'), refresh: true })
+		);
+
+		assert.deepStrictEqual(await cachedReleaseComponent(baseDir, spec), installed);
+		assert.deepStrictEqual(versions(), ['v1.0.0']);
+	});
 
 	test('запущенная версия не перезаписывается: та же версия без штампа ложится рядом, прежняя остаётся целой', async function () {
 		if (process.platform !== 'win32') {
