@@ -1,11 +1,13 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
+import { mock } from 'node:test';
 import * as vscode from 'vscode';
 import { BaseCommand } from '../../commands/baseCommand';
 import { createTestContext } from '../fixtures/helpers/testContext';
 import type { CommandExecutionOptions } from '../../shared/commandExecutionTypes';
 import { OBJLIST_REL_PATH } from '../../shared/pathDefaults';
+import type { VRunnerIntent } from '../../shared/vrunnerCli';
 
 /**
  * Тестовый класс для проверки методов BaseCommand
@@ -60,6 +62,30 @@ class TestCommand extends BaseCommand {
 	public override readObjlist(root: string): Promise<string[] | undefined> {
 		return super.readObjlist(root);
 	}
+
+	/** Запускает намерение всеми тремя способами, которыми команды доходят до vanessa-runner. */
+	public async runEveryWay(intent: VRunnerIntent, root: string) {
+		return {
+			single: await this.runIntent(intent, { wait: true }, 'Тест'),
+			batch: await this.runExtensionBatch([intent], { wait: true }, 'Тест'),
+			planned: await this.runPlanned([intent], { cwd: root, name: 'Тест', waitForCompletion: true }),
+		};
+	}
+
+	public override confirmIbcmdOutput(intent: VRunnerIntent): Promise<boolean> {
+		return super.confirmIbcmdOutput(intent);
+	}
+
+	/** Проект с vanessa-runner 3 и ibcmd в профиле; планирование команды считается запуском. */
+	public useIbcmdProject(root: string, started: () => never): void {
+		mock.method(this.vrunner, 'getWorkspaceRoot', () => root);
+		mock.method(this.vrunner, 'ensureProfileSettingsFile', async () => true);
+		mock.method(this.vrunner, 'supportsVRunnerFeature', async () => true);
+		mock.method(this.vrunner, 'readSettingsLayers', async () => ({ settings: { vrunner: { ibcmd: true } }, schema: 'v3' }));
+		mock.method(this.vrunner, 'launchEnv', () => ({}));
+		mock.method(this.vrunner, 'planIntent', started);
+		mock.method(this.vrunner, 'planIntentSteps', started);
+	}
 }
 
 suite('BaseCommand', () => {
@@ -88,6 +114,49 @@ suite('BaseCommand', () => {
 				'src/cfe/Проверка/Queues/Очередь.xml',
 			]);
 		} finally {
+			await fs.rm(root, { recursive: true, force: true });
+		}
+	});
+
+	test('с ibcmd команда не доходит до vanessa-runner, если он удалил бы проект', async () => {
+		const root = await fs.mkdtemp(path.join(testContext.workspacePath, 'ibcmd-'));
+		const shown = mock.method(vscode.window, 'showErrorMessage', async () => undefined);
+		testCommand.useIbcmdProject(root, () => assert.fail('команда запланирована'));
+		try {
+			const { single, batch, planned } = await testCommand.runEveryWay({ kind: 'cf.dumpIbToSrc', out: '.' }, root);
+			for (const result of [single, batch]) {
+				assert.ok(result);
+				assert.strictEqual(result.success, false);
+				assert.match(result.stderr, /с ibcmd vanessa-runner сначала удаляет каталог/);
+			}
+			assert.strictEqual(planned, undefined);
+			assert.strictEqual(shown.mock.callCount(), 1);
+		} finally {
+			mock.restoreAll();
+			await fs.rm(root, { recursive: true, force: true });
+		}
+	});
+
+	test('с ibcmd разборка в каталог с файлами требует подтверждения', async () => {
+		const root = await fs.mkdtemp(path.join(testContext.workspacePath, 'ibcmd-'));
+		let answer: string | undefined;
+		const asked = mock.method(vscode.window, 'showWarningMessage', async () => answer);
+		testCommand.useIbcmdProject(root, () => assert.fail('команда запланирована'));
+		const confirm = (out: string) => testCommand.confirmIbcmdOutput({ kind: 'cf.decompileFile', file: '1Cv8.cf', out });
+		try {
+			await fs.mkdir(path.join(root, 'пустой'));
+			assert.strictEqual(await confirm('пустой'), true);
+			assert.strictEqual(await confirm('новый'), true);
+			assert.strictEqual(asked.mock.callCount(), 0);
+
+			await fs.mkdir(path.join(root, 'заметки'));
+			await fs.writeFile(path.join(root, 'заметки', 'план.md'), 'текст');
+			assert.strictEqual(await confirm('заметки'), false);
+			answer = 'Удалить и разобрать';
+			assert.strictEqual(await confirm('заметки'), true);
+			assert.strictEqual(asked.mock.callCount(), 2);
+		} finally {
+			mock.restoreAll();
 			await fs.rm(root, { recursive: true, force: true });
 		}
 	});
