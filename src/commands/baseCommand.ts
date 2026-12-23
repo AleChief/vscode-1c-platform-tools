@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import * as fs from 'node:fs/promises';
 import { VRunnerManager, type VRunnerExecutionResult } from '../shared/vrunnerManager';
 import type { VRunnerIntent } from '../shared/vrunnerCli';
+import { valueOfFlag } from '../shared/vrunnerCli/planner';
 import { enclosingEdtProject, resolveProjectLayout, rootOfDirectory, type SourceFormat } from '../shared/projectLayout';
 import { showWorkspaceRequired } from '../shared/configurationWriteTarget';
 import { logger } from '../shared/logger';
@@ -17,6 +18,7 @@ import {
 import { DEFAULT_IB_CONNECTION, resolveFileIbAbsolutePath } from '../shared/ibConnectionPath';
 import { parseServerIbConnection } from '../shared/serverInfobase';
 import { currentRoot, runWithProject } from '../shared/workspaceProjects';
+import { isAgentOptions } from '../shared/agentGate';
 import { projectLabel, projectRelativePath } from './projectScope';
 import { configurationScope, NO_CONFIGURATION_SOURCES } from '../shared/activeConfiguration';
 import { CONVENTIONAL_PATHS, projectPaths, type ProjectPaths } from '../shared/projectPaths';
@@ -581,6 +583,52 @@ export abstract class BaseCommand {
 	}
 
 	/**
+	 * Спрашивает, можно ли заменить информационную базу: прежние данные не вернуть.
+	 *
+	 * База берётся из плана команды, иначе вопрос назвал бы не ту, что получит
+	 * vanessa-runner. При создании он удаляет каталог файловой базы, а файловой
+	 * считает любую строку, кроме `/S`. Агент и пайплайн вопроса не получают.
+	 *
+	 * @param intent - Намерение команды
+	 * @param opts - Опции выполнения
+	 * @returns Промис, который разрешается true, если команду можно запускать
+	 */
+	private async confirmInfobaseReplace(intent: VRunnerIntent, opts: CommandExecutionOptions | undefined): Promise<boolean> {
+		const root = this.vrunner.getWorkspaceRoot();
+		if ((intent.kind !== 'infobase.init' && intent.kind !== 'infobase.restoreDt') || isAgentOptions(opts) || !root) {
+			return true;
+		}
+		const { steps } = await this.vrunner.planIntentSteps([intent]);
+		const planned = steps.map((step) => valueOfFlag(step, '--ibconnection')).find(Boolean);
+		// Имя и пароль из строки подключения в окно не попадают.
+		const [connection] = (planned ?? await this.vrunner.getIbConnectionValue()).trim()
+			.replace(/^(\/[FS])\s+/i, '$1')
+			.split(/\s+\/[NP]|;\s*(?:Usr|Pwd)\s*=/i);
+		const directory = /^\/S/i.test(connection)
+			? undefined
+			: resolveFileIbAbsolutePath(/^\/F/i.test(connection) ? connection : `/F${connection}`, root);
+		const base = `База: ${directory ?? connection}`;
+		if (intent.kind === 'infobase.restoreDt') {
+			const restore = 'Восстановить';
+			return restore === await vscode.window.showWarningMessage(
+				'Заменить содержимое информационной базы?',
+				{ modal: true, detail: `${base}\nФайл: ${path.resolve(root, intent.file)}` },
+				restore
+			);
+		}
+		const files = directory ? await fs.readdir(directory).catch(() => []) : [];
+		if (files.length === 0) {
+			return true;
+		}
+		const recreate = 'Удалить и создать';
+		return recreate === await vscode.window.showWarningMessage(
+			'Информационная база уже существует. Удалить её и создать заново?',
+			{ modal: true, detail: base },
+			recreate
+		);
+	}
+
+	/**
 	 * Гейт файла настроек vanessa-runner: без пригодного файла команды не
 	 * выполняются (настройки — единственный источник параметров подключения,
 	 * расширение их в CLI не дублирует).
@@ -620,6 +668,9 @@ export abstract class BaseCommand {
 		const gate = await this.settingsGate(opts);
 		if (gate) {
 			return gate === 'blocked' ? undefined : gate;
+		}
+		if (!(await this.confirmInfobaseReplace(intent, opts))) {
+			return undefined;
 		}
 		const bridged = await this.bridgeEdt([intent], opts);
 		if (bridged === 'blocked') {

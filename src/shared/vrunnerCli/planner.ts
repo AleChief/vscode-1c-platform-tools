@@ -60,7 +60,7 @@ function hasAnyFlag(args: readonly string[], flags: readonly string[]): boolean 
  * @param args - Аргументы
  * @param flag - Имя с ведущими `--`
  */
-function valueOfFlag(args: readonly string[], flag: string): string | undefined {
+export function valueOfFlag(args: readonly string[], flag: string): string | undefined {
 	for (let index = 0; index < args.length; index++) {
 		const arg = args[index];
 		if (arg === flag) {
