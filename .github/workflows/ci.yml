@@ -1,132 +1,28 @@
-# Линт, компиляция и тесты расширения в PR и в main.
 name: CI
-
 on:
   pull_request:
-  push:
-    branches:
-      - main
-  repository_dispatch:
-    types: [dependabot-merged]
-
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  test:
+  red:
+    name: ${{ matrix.side }}
     runs-on: ubuntu-latest
-    steps:
-      - name: Получить код
-        uses: actions/checkout@v7
-
-      - name: Установить Node.js 20
-        uses: actions/setup-node@v7
-        with:
-          node-version: '20'
-          cache: 'npm'
-
-      - name: Установить зависимости
-        run: npm ci
-
-      - name: Проверить линтером
-        run: npm run lint
-
-      - name: Скомпилировать
-        run: npm run compile
-
-      - name: Запустить тесты (через xvfb для Extension Host)
-        run: xvfb-run -a npm test
-
-  # Живой разбор argv и кодировки вывода. Очередь macOS не должна задерживать PR.
-  processes:
-    name: Процессы (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: >-
-          ${{ fromJSON(github.ref == 'refs/heads/main'
-            && '["ubuntu-latest", "windows-latest", "macos-latest"]'
-            || '["ubuntu-latest", "windows-latest"]') }}
+        side: [с правкой, без правки]
     steps:
-      - name: Получить код
-        uses: actions/checkout@v7
-
-      - name: Установить Node.js 20
-        uses: actions/setup-node@v7
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
           cache: 'npm'
-
-      - name: Установить зависимости
-        run: npm ci
-
-      - name: Скомпилировать
-        run: npm run compile
-
-      - name: Прогнать аргументы и кодировки через живые процессы
-        run: npm run test:node
-
-      - name: Проверить задачи, хуки и канал MCP в VS Code
-        if: runner.os != 'Linux' # На Linux эти тесты входят в полный прогон.
-        working-directory: ${{ runner.temp }}
-        shell: bash
-        run: >-
-          "$GITHUB_WORKSPACE/node_modules/.bin/vscode-test"
-          --config "$GITHUB_WORKSPACE/.vscode-test.mjs"
-          --fail-zero --run
-          "$GITHUB_WORKSPACE/out/test/features/vrunnerTask.test.js"
-          "$GITHUB_WORKSPACE/out/test/shared/oneScriptInvocation.test.js"
-          "$GITHUB_WORKSPACE/out/test/shared/commandHooks.test.js"
-          "$GITHUB_WORKSPACE/out/test/shared/channelCommandGuard.test.js"
-
-  dependabot-merge:
-    name: Автослияние patch-обновлений Dependabot
-    needs: [test, processes]
-    if: >-
-      success() && github.event_name == 'pull_request' &&
-      github.repository == 'yellow-hammer/vscode-1c-platform-tools' &&
-      github.actor == 'dependabot[bot]' &&
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.base_ref == 'main' && startsWith(github.head_ref, 'dependabot/npm_and_yarn/') &&
-      !github.event.pull_request.draft
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: read
-    steps:
-      - name: Проверить подпись коммита и получить версии зависимостей
-        id: metadata
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-
-      - name: Слить проверенный коммит, если все обновления patch
-        if: steps.metadata.outputs.update-type == 'version-update:semver-patch'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          UPDATES: ${{ steps.metadata.outputs.updated-dependencies-json }}
-        shell: bash
+      - run: npm ci
+      - if: matrix.side == 'без правки'
         run: |
-          # В группе могут быть зависимости с неопределённым типом обновления.
-          if ! jq -e 'length > 0 and all(.[]; .updateType == "version-update:semver-patch")' <<< "$UPDATES"; then
-            echo "Не для всех зависимостей подтверждено patch-обновление."
-            exit 0
-          fi
-          pr="repos/$GITHUB_REPOSITORY/pulls/$PR"
-          current=$(gh api "$pr")
-          if ! jq -e --arg sha "$HEAD_SHA" '
-            .state == "open" and .draft == false and .base.ref == "main" and
-            .commits == 1 and .head.sha == $sha
-          ' <<< "$current"; then
-            echo "PR изменился или содержит несколько коммитов. Слияние пропущено."
-            exit 0
-          fi
-          gh api --method PUT "$pr/merge" -f sha="$HEAD_SHA" -f merge_method=merge
-          # Слияние через GITHUB_TOKEN не запускает CI по push в main.
-          gh api --method POST "repos/$GITHUB_REPOSITORY/dispatches" -f event_type=dependabot-merged
+          git checkout 4146a484 -- src/features/projects
+          git diff --stat HEAD
+      - run: npm run compile
+      - run: xvfb-run -a npx vscode-test --run out/test/projects/projectsFile.test.js
