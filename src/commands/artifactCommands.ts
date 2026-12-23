@@ -138,6 +138,9 @@ export class ArtifactCommands extends BaseCommand {
 		}
 		const inRel = getRelativePath(artifactUri);
 		const intent: VRunnerIntent = { kind: 'cf.decompileFile', file: inRel, out: outDir };
+		if (outDir !== defaultPath && !(await this.confirmIbcmdOutput(intent))) {
+			return;
+		}
 		await this.runPlanned([intent], {
 			cwd: workspaceRoot,
 			name: `Разобрать конфигурацию: ${path.basename(artifactUri.fsPath)}`,
@@ -224,6 +227,9 @@ export class ArtifactCommands extends BaseCommand {
 			out: targetDir,
 			common: ibConnectionParam,
 		};
+		if (targetRel !== defaultDir && !(await this.confirmIbcmdOutput(intent))) {
+			return;
+		}
 		await this.runPlanned([intent], {
 			cwd: workspaceRoot,
 			name: `Разобрать расширение: ${cfeName}`,
