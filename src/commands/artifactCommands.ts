@@ -17,9 +17,9 @@ import {
 } from '../features/extensions/extensionRoots';
 import { cfeStem, findExtension, type ExtensionScope } from '../features/extensions/extensionSelection';
 import { BUILD_SUBDIRS } from '../shared/pathDefaults';
-import { isTestPath } from '../shared/projectLayout';
+import { isTestPath, sameOrUnder } from '../shared/projectLayout';
 import type { VRunnerIntent } from '../shared/vrunnerCli';
-import { currentRoot } from '../shared/workspaceProjects';
+import { currentRoot, projectsSnapshot } from '../shared/workspaceProjects';
 import { projectRelativePath } from './projectScope';
 import { copyExternalDump, readExternalDump } from '../features/artifacts/externalDump';
 import { decideUpdateDb } from '../features/configuration/updateDbDecision';
@@ -491,18 +491,66 @@ export class ArtifactCommands extends BaseCommand {
 		await vscode.commands.executeCommand('vscode.open', artifactUri);
 	}
 
-	/** Удалить артефакт (файл или каталог). */
+	/**
+	 * Удалить артефакт (файл или каталог) в корзину.
+	 *
+	 * Конфигурация бывает в корне проекта, а внутри её каталога другой проект окна:
+	 * каталог, в котором лежит проект или папка рабочей области, не удаляется.
+	 */
 	async delete(artifactUri: vscode.Uri): Promise<void> {
-		const name = path.basename(artifactUri.fsPath);
+		const target = artifactUri.fsPath;
+		const name = path.basename(target);
+		const opened = [
+			currentRoot(),
+			...projectsSnapshot().projects.map((project) => project.root),
+			...(vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath),
+		];
+		if (opened.some((root) => root !== undefined && sameOrUnder(root, target))) {
+			void vscode.window.showWarningMessage(`В каталоге «${name}» лежит открытый проект. Из панели он не удаляется.`);
+			return;
+		}
+		const isDirectory = await fs.stat(target).then((stats) => stats.isDirectory(), () => false);
+		const relativePath = getRelativePath(artifactUri);
 		const confirm = await vscode.window.showWarningMessage(
 			`Удалить «${name}»?`,
-			{ modal: true },
+			{ modal: true, detail: isDirectory ? `Каталог ${relativePath} удаляется целиком.` : relativePath },
 			'Удалить'
 		);
 		if (confirm !== 'Удалить') {
 			return;
 		}
-		await vscode.workspace.fs.delete(artifactUri, { recursive: true });
+		const trashError = await this.removalError(artifactUri, true);
+		if (trashError !== undefined) {
+			// Корзины нет, например, при работе по SSH
+			const permanently = 'Удалить окончательно';
+			const answer = await vscode.window.showWarningMessage(
+				`Не удалось переместить «${name}» в корзину.`,
+				{ modal: true, detail: trashError },
+				permanently
+			);
+			if (answer !== permanently) {
+				return;
+			}
+			const error = await this.removalError(artifactUri, false);
+			if (error !== undefined) {
+				void vscode.window.showErrorMessage(`Не удалось удалить «${name}»: ${error}`);
+			}
+		}
 		await vscode.commands.executeCommand('1c-platform-tools.artifacts.refresh');
+	}
+
+	/** Удаляет артефакт и возвращает текст ошибки, если не вышло. */
+	private async removalError(uri: vscode.Uri, useTrash: boolean): Promise<string | undefined> {
+		try {
+			await this.removeArtifact(uri, useTrash);
+			return undefined;
+		} catch (error) {
+			return (error as Error).message;
+		}
+	}
+
+	/** Удаляет файл или каталог со всем содержимым. */
+	protected async removeArtifact(uri: vscode.Uri, useTrash: boolean): Promise<void> {
+		await vscode.workspace.fs.delete(uri, { recursive: true, useTrash });
 	}
 }
