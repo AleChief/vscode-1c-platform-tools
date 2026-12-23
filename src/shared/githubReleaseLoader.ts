@@ -4,6 +4,7 @@
  * @module githubReleaseLoader
  */
 
+import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as fssync from 'node:fs';
@@ -36,9 +37,28 @@ const API_TIMEOUT_MS = 15 * 1000;
 export const OFFLINE_HINT =
 	'Компонент не загружен, а GitHub недоступен. Скачайте его на машине с интернетом и укажите путь настройкой в разделе «Внешние компоненты».';
 
+/** Дополняет сообщение об ошибке подсказкой отдельным предложением. */
+function withHint(error: unknown, hint: string): string {
+	return `${(error instanceof Error ? error.message : String(error)).replace(/[.\s]+$/, '')}. ${hint}`;
+}
+
+/**
+ * Ошибка загрузки заново, после которой прежняя версия цела.
+ *
+ * @param error - Причина неудачи
+ * @returns Ошибка с сообщением для пользователя
+ */
+export function keptVersionError(error: unknown): Error {
+	return new Error(withHint(error, 'Загруженная версия осталась в работе.'));
+}
+
 export interface GithubAsset {
 	name: string;
 	browser_download_url: string;
+	/** Размер файла в байтах. */
+	size?: number;
+	/** Контрольная сумма вида `sha256:<hex>`; у старых релизов её нет. */
+	digest?: string | null;
 }
 
 export interface GithubRelease {
@@ -264,6 +284,35 @@ function pickAsset(rel: GithubRelease, spec: ReleaseComponentSpec): GithubAsset 
 	return asset;
 }
 
+/**
+ * Сверяет скачанный файл с описанием релиза: контрольную сумму, а без неё размер.
+ *
+ * Прокси может ответить страницей с кодом 200, и по коду ответа её не отличить от файла.
+ *
+ * @param file - Скачанный файл
+ * @param asset - Файл в описании релиза
+ * @throws Error - содержимое другое
+ */
+async function verifyDownload(file: string, asset: GithubAsset): Promise<void> {
+	const expected = /^sha256:([\da-f]{64})$/i.exec(asset.digest ?? '')?.[1];
+	let matches: boolean;
+	if (expected) {
+		const hash = createHash('sha256');
+		for await (const chunk of fssync.createReadStream(file)) {
+			hash.update(chunk as Buffer);
+		}
+		matches = hash.digest('hex') === expected.toLowerCase();
+	} else {
+		matches = asset.size === undefined || (await fs.stat(file)).size === asset.size;
+	}
+	if (!matches) {
+		throw new Error(
+			`Файл ${asset.name} скачан не полностью или вместо него пришёл другой ответ. Проверьте сеть и прокси ` +
+			'либо скачайте файл сами и укажите путь настройкой в разделе «Внешние компоненты».'
+		);
+	}
+}
+
 function stampPathOf(baseDir: string, spec: ReleaseComponentSpec): string {
 	return path.join(baseDir, spec.cacheSubdir, spec.stampName);
 }
@@ -315,6 +364,12 @@ function downloadInProgress(entry: string): boolean {
 	return owner !== null && processAlive(Number(owner[1]));
 }
 
+/** Каталог версии назван номером другого живого процесса: он может ещё заполняться. */
+function filledByOtherProcess(entry: string): boolean {
+	const owner = /-(\d+)-[A-Za-z0-9]{6}$/.exec(entry);
+	return owner !== null && Number(owner[1]) !== process.pid && processAlive(Number(owner[1]));
+}
+
 /**
  * Раз за сеанс убирает в фоне прежние версии и загрузки завершившихся окон.
  *
@@ -345,7 +400,7 @@ async function dropOtherVersions(baseDir: string, spec: ReleaseComponentSpec, ke
 	}
 	for (const entry of entries) {
 		const full = path.join(root, entry);
-		if (full === keepDir || entry === spec.stampName || installing.has(full) || downloadInProgress(entry)) {
+		if (full === keepDir || entry === spec.stampName || installing.has(full) || downloadInProgress(entry) || filledByOtherProcess(entry)) {
 			continue;
 		}
 		// Штамп перечитывается: другое окно могло переключить его на свою версию
@@ -365,31 +420,30 @@ async function dropOtherVersions(baseDir: string, spec: ReleaseComponentSpec, ke
  *
  * @param baseDir каталог globalStorage расширения
  * @param spec описание компонента
- * @param install тег релиза, имя артефакта и путь к скачанному файлу
+ * @param install тег релиза, имя артефакта и путь к скачанному файлу; refresh ставит заново и ту же версию
  * @returns тег и путь артефакта в кэше
  */
 export async function installReleaseAsset(
 	baseDir: string,
 	spec: ReleaseComponentSpec,
-	install: { tag: string; assetName: string; sourceFile: string }
+	install: { tag: string; assetName: string; sourceFile: string; refresh?: boolean }
 ): Promise<EnsuredComponent> {
 	// Ту же версию могло поставить другое окно, пока шла загрузка
 	const stamp = await readStamp(baseDir, spec);
-	if (stamp?.tag === install.tag && stamp.assetName === install.assetName) {
+	if (!install.refresh && stamp?.tag === install.tag && stamp.assetName === install.assetName) {
 		const cached = usableCachedComponent(stamp, spec);
 		if (cached) {
 			return cached;
 		}
 	}
 	await spec.beforeReplace?.();
-	let destDir = tagDirOf(baseDir, spec, install.tag);
-	// Ту же версию может держать запущенный процесс: она остаётся ему, новая ложится рядом
-	if (!(await removeUnlessBusy(destDir))) {
-		destDir = await fs.mkdtemp(`${destDir}-`);
-	}
+	const tagDir = tagDirOf(baseDir, spec, install.tag);
+	await fs.mkdir(path.dirname(tagDir), { recursive: true });
+	// Прежняя версия остаётся до переключения штампа. Каталог у каждой установки свой:
+	// по номеру процесса другое окно видит, что он ещё заполняется
+	const destDir = await fs.mkdtemp(`${tagDir}-${process.pid}-`);
 	installing.add(destDir);
 	try {
-		await fs.mkdir(destDir, { recursive: true });
 		let assetPath: string;
 		try {
 			if (spec.extract) {
@@ -417,13 +471,6 @@ export async function installReleaseAsset(
 	}
 }
 
-/**
- * Гарантирует наличие компонента из GitHub Releases: отдаёт кэш, иначе качает последний стабильный релиз.
- *
- * @param baseDir каталог globalStorage расширения
- * @param spec описание компонента
- * @param token GitHub-токен (может быть пустым)
- */
 function usableCachedComponent(
 	cached: StampInfo | undefined,
 	spec: ReleaseComponentSpec
@@ -444,13 +491,23 @@ function usableCachedComponent(
 	return { tag: cached.tag, assetPath: cached.assetPath };
 }
 
+/**
+ * Гарантирует наличие компонента из GitHub Releases: отдаёт кэш, иначе качает последний стабильный релиз.
+ *
+ * @param baseDir каталог globalStorage расширения
+ * @param spec описание компонента
+ * @param token GitHub-токен (может быть пустым)
+ * @param refresh скачать заново, не глядя на кэш; прежняя версия остаётся, пока не встанет новая
+ */
 export async function ensureReleaseComponent(
 	baseDir: string,
 	spec: ReleaseComponentSpec,
-	token: string
+	token: string,
+	refresh = false
 ): Promise<EnsuredComponent> {
 	const cached = await readStamp(baseDir, spec);
-	const inCache = usableCachedComponent(cached, spec);
+	const usable = usableCachedComponent(cached, spec);
+	const inCache = refresh ? undefined : usable;
 	if (inCache && !updateCheckDue(cached?.lastCheckMs)) {
 		log.debug(`${spec.label} из кэша: ${inCache.assetPath} (${inCache.tag})`);
 		tidyReleaseCache(baseDir, spec);
@@ -466,7 +523,7 @@ export async function ensureReleaseComponent(
 			rel = await fetchLatestStableRelease(owner, repo, headers);
 		} catch (e) {
 			if (!inCache) {
-				throw new Error(`${spec.label}: ${e instanceof Error ? e.message : String(e)} ${OFFLINE_HINT}`);
+				throw new Error(`${spec.label}: ${usable ? keptVersionError(e).message : withHint(e, OFFLINE_HINT)}`);
 			}
 			// Без сети работаем на том, что уже загружено.
 			log.warn(`${spec.label}: не удалось проверить обновление: ${e instanceof Error ? e.message : String(e)}`);
@@ -482,27 +539,46 @@ export async function ensureReleaseComponent(
 		log.info(`Загрузка ${spec.label} ${rel.tag_name} с GitHub (${owner}/${repo})…`);
 		status.dispose();
 		status = showStatus(`${spec.label}: загрузка…`);
-		const asset = pickAsset(rel, spec);
-		// Качаем рядом с кэшем: прежняя версия остаётся рабочей, пока новая не легла целиком.
-		// У каждой загрузки свой каталог: то же самое может качать другое окно
-		const cacheRoot = path.join(baseDir, spec.cacheSubdir);
-		await fs.mkdir(cacheRoot, { recursive: true });
-		const downloadDir = await fs.mkdtemp(path.join(cacheRoot, `${DOWNLOAD_PREFIX}${process.pid}-`));
-		const downloaded = path.join(downloadDir, asset.name);
 		try {
-			await streamDownload(asset.browser_download_url, downloaded, {
-				...headers,
-				Accept: 'application/octet-stream',
-			});
-			const installed = await installReleaseAsset(baseDir, spec, {
-				tag: rel.tag_name,
-				assetName: asset.name,
-				sourceFile: downloaded,
-			});
-			log.info(`${spec.label}: ${installed.assetPath} (${installed.tag})`);
-			return installed;
-		} finally {
-			await fs.rm(downloadDir, { recursive: true, force: true }).catch(() => undefined);
+			const asset = pickAsset(rel, spec);
+			// Качаем рядом с кэшем: прежняя версия остаётся рабочей, пока новая не легла целиком.
+			// У каждой загрузки свой каталог: то же самое может качать другое окно
+			const cacheRoot = path.join(baseDir, spec.cacheSubdir);
+			await fs.mkdir(cacheRoot, { recursive: true });
+			const downloadDir = await fs.mkdtemp(path.join(cacheRoot, `${DOWNLOAD_PREFIX}${process.pid}-`));
+			const downloaded = path.join(downloadDir, asset.name);
+			try {
+				await streamDownload(asset.browser_download_url, downloaded, {
+					...headers,
+					Accept: 'application/octet-stream',
+				});
+				await verifyDownload(downloaded, asset);
+				const installed = await installReleaseAsset(baseDir, spec, {
+					tag: rel.tag_name,
+					assetName: asset.name,
+					sourceFile: downloaded,
+					refresh,
+				});
+				log.info(`${spec.label}: ${installed.assetPath} (${installed.tag})`);
+				return installed;
+			} finally {
+				await fs.rm(downloadDir, { recursive: true, force: true }).catch(() => undefined);
+			}
+		} catch (e) {
+			if (refresh) {
+				throw usable ? keptVersionError(e) : e;
+			}
+			// Новая версия не встала: работаем на загруженной. Кэш перечитывается: его могло обновить другое окно
+			const current = (await readStamp(baseDir, spec)) ?? cached;
+			const ready = usableCachedComponent(current, spec);
+			if (!current || !ready) {
+				throw e;
+			}
+			log.warn(`${spec.label}: не удалось обновить до ${rel.tag_name}, работаем на ${ready.tag}: ${e instanceof Error ? e.message : String(e)}`);
+			// Следующая попытка в свой срок, а не при каждом обращении
+			await writeStamp(baseDir, spec, { ...current, lastCheckMs: Date.now() }).catch(() => undefined);
+			tidyReleaseCache(baseDir, spec);
+			return ready;
 		}
 	} finally {
 		status.dispose();
