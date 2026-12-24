@@ -441,7 +441,6 @@ async function saveExport(payload: ExportContentPayload, workspaceRoot: string, 
 		void vscode.window.showErrorMessage(
 			'Не удалось сохранить ER-диаграмму. Проверьте папку экспорта и права на запись.'
 		);
-		return;
 	}
 	const rel = path.relative(workspaceRoot, fileAbs).replaceAll('\\', '/');
 	notifyQuiet(`ER: ${payload.format.toUpperCase()} сохранён: ${rel}`);
