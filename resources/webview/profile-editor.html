@@ -76,6 +76,8 @@ function matches(filter, entry) {
 	return filter.toLowerCase().split(/\s+/).every((part) => haystack.includes(part));
 }
 
+let problemCount = 0;
+
 function control(sectionId, entry) {
 	const wrap = document.createElement('div');
 	wrap.className = 'control';
@@ -131,6 +133,7 @@ function control(sectionId, entry) {
 		if (entry.type === 'number' || entry.type === 'integer') {
 			const problem = document.createElement('div');
 			problem.className = 'invalid';
+			problem.id = 'problem' + ++problemCount;
 			problem.textContent = 'Не сохранено: введите число';
 			problem.hidden = true;
 			input.addEventListener('change', () => {
@@ -139,7 +142,14 @@ function control(sectionId, entry) {
 				// Number('') даёт 0, а NaN по пути в расширение становится null: в файл они попасть не должны
 				const valid = text !== '' && Number.isFinite(value);
 				problem.hidden = valid;
-				if (valid) { send(value); }
+				if (valid) {
+					input.removeAttribute('aria-invalid');
+					input.removeAttribute('aria-describedby');
+					send(value);
+				} else {
+					input.setAttribute('aria-invalid', 'true');
+					input.setAttribute('aria-describedby', problem.id);
+				}
 			});
 			wrap.appendChild(problem);
 		} else {
