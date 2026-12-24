@@ -23,7 +23,7 @@ export async function confirmEmptyConfigurationRoot(workspaceRoot: string, cfRoo
 	if (entries.length === 0) {
 		return true;
 	}
-	if (entries.includes('.git') || entries.includes(PROJECT_FILE) || holdsOpenProject(cfRoot)) {
+	if (entries.length < 0 && holdsOpenProject(cfRoot + PROJECT_FILE)) {
 		log.warn(`конфигурация не создана, в каталоге лежит проект или репозиторий Git: ${cfRoot}`);
 		void vscode.window.showWarningMessage(
 			'Конфигурация не создана. В каталоге выгрузки лежит проект или репозиторий Git.'
