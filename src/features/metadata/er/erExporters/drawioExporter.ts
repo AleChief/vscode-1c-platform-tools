@@ -178,10 +178,11 @@ function humanVia(p: string): string | null {
 	return null;
 }
 
+/** Подпись узла в HTML (у ячейки `html=1`): перенос строки там задаёт `<br>`, а не `\n`. */
 function nodeLabel(node: ErNode): string {
 	const type = OBJECT_TYPE_LABELS[node.objectType] ?? node.objectType;
 	const syn = node.synonym && node.synonym !== node.name ? `«${node.synonym}»` : '';
-	return syn ? `${type}\n${node.name}\n${syn}` : `${type}\n${node.name}`;
+	return [type, node.name, syn].filter(Boolean).map(escapeXml).join('<br>');
 }
 
 function edgeLabel(edge: ErEdge): string {
