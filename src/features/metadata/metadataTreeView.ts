@@ -2679,6 +2679,8 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		return undefined;
 	}
 
+	forgetFailedRead(_element: vscode.TreeItem): void { return; }
+
 	private async loadObjectStructureSections(leaf: MetadataLeafTreeItem): Promise<vscode.TreeItem[]> {
 		if (!leaf.resourceUri) {
 			return [];
