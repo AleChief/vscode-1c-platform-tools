@@ -437,8 +437,10 @@ async function saveExport(payload: ExportContentPayload, workspaceRoot: string, 
 			await fs.writeFile(fileAbs, payload.content, 'utf8');
 		}
 	} catch (e) {
-		const msg = e instanceof Error ? e.message : String(e);
-		void vscode.window.showErrorMessage(`Не удалось сохранить диаграмму в ${dirAbs}: ${msg}`);
+		log.error(`не удалось сохранить диаграмму в ${fileAbs}: ${e instanceof Error ? e.message : String(e)}`);
+		void vscode.window.showErrorMessage(
+			'Не удалось сохранить ER-диаграмму. Проверьте папку экспорта и права на запись.'
+		);
 		return;
 	}
 	const rel = path.relative(workspaceRoot, fileAbs).replaceAll('\\', '/');

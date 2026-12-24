@@ -168,10 +168,15 @@ suite('ER-диаграмма: смена проекта', () => {
 		assert.ok(!fs.existsSync(first));
 	});
 
-	test('если файл экспорта не записать, показывается ошибка с каталогом', async () => {
+	test('если файл экспорта не записать, ошибка показывается один раз, а сообщения о сохранении нет', async () => {
 		const errors: string[] = [];
 		const showError = mock.method(vscode.window, 'showErrorMessage', async (message: string) => {
 			errors.push(message);
+		});
+		const statuses: string[] = [];
+		const setStatus = mock.method(vscode.window, 'setStatusBarMessage', (message: string) => {
+			statuses.push(message);
+			return new vscode.Disposable(() => undefined);
 		});
 		try {
 			const exportDir = path.join(second, 'docs', 'diagrams');
@@ -187,10 +192,12 @@ suite('ER-диаграмма: смена проекта', () => {
 				payload: { format: 'mermaid', fileExtension: 'md', scopeLabel: 'Анкета', content: 'flowchart LR', base64: false },
 			});
 
-			await waitFor(() => errors.length === 1);
-			assert.ok(errors[0].includes(exportDir), errors[0]);
+			await waitFor(() => errors.length > 0);
+			assert.strictEqual(errors.length, 1);
+			assert.ok(!statuses.some((message) => message.includes('сохранён')), statuses.join('\n'));
 		} finally {
 			showError.mock.restore();
+			setStatus.mock.restore();
 		}
 	});
 
