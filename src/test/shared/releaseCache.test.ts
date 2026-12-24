@@ -1,7 +1,9 @@
 import * as assert from 'node:assert';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { mock } from 'node:test';
 import {
 	cachedReleaseComponent,
 	clearReleaseCache,
@@ -47,6 +49,7 @@ suite('кэш внешнего компонента', () => {
 	});
 
 	teardown(() => {
+		mock.restoreAll();
 		fs.rmSync(baseDir, { recursive: true, force: true });
 	});
 
@@ -140,6 +143,50 @@ suite('кэш внешнего компонента', () => {
 		assert.deepStrictEqual(cached, { tag: 'v1.1.0', assetPath });
 		await waitFor(() => versions().length === 1);
 		assert.deepStrictEqual(versions(), ['v1.1.0']);
+	});
+
+	const release = (assets: object[]): Response => Response.json({ tag_name: 'v1.1.0', prerelease: false, assets });
+	const published = [{ name: 'файл.bin', browser_download_url: 'https://example.invalid/file' }];
+	const content = 'новая версия';
+	const size = Buffer.byteLength(content);
+	const digest = `sha256:${createHash('sha256').update(content).digest('hex')}`;
+	const proxyPage = () => Promise.resolve(new Response('<html>Доступ запрещён</html>'));
+	for (const [name, assets, download] of [
+		['файл не скачался', published, () => Promise.reject(new Error('нет связи'))],
+		['сервер отказал', published, () => Promise.resolve(new Response('', { status: 403 }))],
+		['сумма не сошлась', [{ ...published[0], digest }], proxyPage],
+		['суммы нет, размер не сошёлся', [{ ...published[0], size, digest: null }], proxyPage],
+		['файла в релизе ещё нет', [], () => Promise.reject(new Error('загрузки быть не должно'))],
+	] as [string, object[], () => Promise<Response>][]) {
+		test(`новая версия не загрузилась, ${name}: работает прежняя, без неё ошибка`, async () => {
+			let requests = 0;
+			mock.method(globalThis, 'fetch', (url: string) => {
+				requests++;
+				return url.startsWith('https://api.github.com/') ? Promise.resolve(release(assets)) : download();
+			});
+			await assert.rejects(ensureReleaseComponent(baseDir, spec, 'token'));
+			const installed = await installReleaseAsset(baseDir, spec, { tag: 'v1.0.0', assetName: 'файл.bin', sourceFile });
+			const stampPath = path.join(baseDir, spec.cacheSubdir, spec.stampName);
+			const stamp = JSON.parse(fs.readFileSync(stampPath, 'utf8')) as object;
+			fs.writeFileSync(stampPath, JSON.stringify({ ...stamp, lastCheckMs: undefined }), 'utf8');
+
+			assert.deepStrictEqual(await ensureReleaseComponent(baseDir, spec, 'token'), installed);
+			assert.deepStrictEqual(versions(), ['v1.0.0']);
+			const before = requests;
+			assert.deepStrictEqual(await ensureReleaseComponent(baseDir, spec, 'token'), installed);
+			assert.strictEqual(requests, before, 'повторное обращение снова пошло в сеть');
+		});
+	}
+
+	test('файл, совпавший с описанием релиза, встаёт в кэш, без суммы и размера тоже', async () => {
+		for (const described of [{ size, digest }, { size, digest: null }, {}]) {
+			mock.method(globalThis, 'fetch', async (url: string) =>
+				url.startsWith('https://api.github.com/') ? release([{ ...published[0], ...described }]) : new Response(content));
+			const installed = await ensureReleaseComponent(baseDir, spec, 'token');
+			assert.strictEqual(fs.readFileSync(installed.assetPath, 'utf8'), content);
+			await clearReleaseCache(baseDir, spec);
+			mock.restoreAll();
+		}
 	});
 
 	test('запущенная версия не перезаписывается: та же версия без штампа ложится рядом, прежняя остаётся целой', async function () {

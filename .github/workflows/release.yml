@@ -72,6 +72,9 @@ jobs:
       - name: Скомпилировать TypeScript
         run: npm run compile
 
+      - name: Запустить тесты (через xvfb для Extension Host)
+        run: xvfb-run -a npm test
+
       - name: Режим подписи
         id: mode
         run: |
@@ -109,20 +112,20 @@ jobs:
       - name: Параметры публикации
         id: flags
         run: |
-          echo "skip_publish=${{ github.event.inputs.skip_publish }}" >> "$GITHUB_OUTPUT"
+          # Черновик в маркетплейсы не уходит, даже если skip_publish не включён
+          echo "skip_publish=${{ github.event.inputs.skip_publish == 'true' || github.event.inputs.draft == 'true' }}" >> "$GITHUB_OUTPUT"
           echo "draft=${{ github.event.inputs.draft }}" >> "$GITHUB_OUTPUT"
           echo "prerelease=${{ github.event.inputs.prerelease }}" >> "$GITHUB_OUTPUT"
 
       - name: Определить версию
         id: ver
         if: steps.mode.outputs.test != 'true'
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
-          VERSION="${{ github.event.inputs.version }}"
+          part='(0|[1-9][0-9]*)'
+          [[ "$VERSION" =~ ^v$part\.$part\.$part$ ]] || exit 1
           VERSION=${VERSION#v}
-          if [ -z "$VERSION" ]; then
-            echo "Укажите версию релиза."
-            exit 1
-          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Версия: $VERSION"
 
@@ -142,8 +145,8 @@ jobs:
           git config --local user.name "GitHub Action"
           BRANCH="main"
           git checkout $BRANCH
-          # Обновляем версию в package.json и package-lock.json (ошибка игнорируется, если версия уже совпадает)
-          npm version ${{ steps.ver.outputs.version }} --no-git-tag-version || echo "Версия уже совпадает — пропуск"
+          # Обновляем версию в package.json и package-lock.json. Совпадение версии не ошибка: после сбоя Release запускают заново с той же версией
+          npm version "${{ steps.ver.outputs.version }}" --no-git-tag-version --allow-same-version
           git add package.json package-lock.json
           if git diff --staged --quiet; then
             echo "Версия уже совпадает — коммит не нужен"
@@ -152,31 +155,10 @@ jobs:
             git push origin $BRANCH
           fi
 
-      - name: Установить Rust toolchain
-        if: steps.mode.outputs.test != 'true'
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: stable
-
-      - name: Кэшировать cargo
-        if: steps.mode.outputs.test != 'true'
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-          key: ${{ runner.os }}-cargo-git-cliff-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-git-cliff-
-
       - name: Установить git-cliff
         if: steps.mode.outputs.test != 'true'
         run: |
-          if ! command -v git-cliff &> /dev/null; then
-            cargo install git-cliff --locked
-          fi
+          npm install --global git-cliff@2.14.2
           git-cliff --version
 
       - name: Сгенерировать CHANGELOG
@@ -248,7 +230,6 @@ jobs:
               git push origin $BRANCH
             fi
           fi
-        continue-on-error: true
 
       - name: Запомнить коммит релиза
         id: release-commit
@@ -392,7 +373,7 @@ jobs:
 
       - name: Опубликовать в VS Code Marketplace
         if: needs.sign.outputs.skip_publish != 'true'
-        run: npx vsce publish --packagePath "$(ls -1 *.vsix | head -n1)" --skip-duplicate
+        run: npx --yes @vscode/vsce@4.1.1 publish --packagePath "$(ls -1 *.vsix | head -n1)" --skip-duplicate
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
 
@@ -497,7 +478,7 @@ jobs:
 
       - name: Опубликовать в VS Code Marketplace
         if: needs.sign.outputs.skip_publish != 'true'
-        run: npx vsce publish --packagePath "${{ steps.signed.outputs.path }}" --skip-duplicate
+        run: npx --yes @vscode/vsce@4.1.1 publish --packagePath "${{ steps.signed.outputs.path }}" --skip-duplicate
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
 
