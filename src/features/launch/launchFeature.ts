@@ -20,6 +20,9 @@ import {
 	DEFAULT_PROFILE_ID,
 	LOCAL_OVERRIDES_FILE,
 	NO_SETTINGS_LABEL,
+	existingId,
+	isProfileId,
+	profileFileName,
 } from '../../shared/envProfiles';
 import { logger } from '../../shared/logger';
 import { showWorkspaceRequired } from '../../shared/configurationWriteTarget';
@@ -159,10 +162,9 @@ async function createProfile(vrunner: VRunnerManager, refresh: () => void): Prom
 
 	await vrunner.getVRunnerVersion();
 	const schema = vrunner.getActiveSettingsSchema();
-	const namedPattern = schema === 'v3' ? 'autumn-properties.<id>.json' : 'env.<id>.json';
 	const id = await vscode.window.showInputBox({
 		title: 'Новый профиль запуска',
-		prompt: `Идентификатор профиля → файл ${namedPattern} (например dev, prod, local)`,
+		prompt: `Идентификатор профиля → файл ${profileFileName('<id>', schema)} (например dev, prod)`,
 		placeHolder: 'dev',
 		ignoreFocusOut: true,
 		validateInput: (value) => {
@@ -173,15 +175,15 @@ async function createProfile(vrunner: VRunnerManager, refresh: () => void): Prom
 			if (!/^[A-Za-z0-9_.-]+$/.test(trimmed)) {
 				return 'Допустимы латиница, цифры, точка, дефис и подчёркивание';
 			}
-			return undefined;
+			return isProfileId(trimmed, schema) ? undefined : 'Это имя занято, выберите другое';
 		},
 	});
 	if (id === undefined) {
 		return;
 	}
 
-	const profileId = id.trim();
-	const fileName = schema === 'v3' ? `autumn-properties.${profileId}.json` : `env.${profileId}.json`;
+	let profileId = id.trim();
+	const fileName = profileFileName(profileId, schema);
 	const fullPath = path.join(workspaceRoot, fileName);
 	let created = false;
 	if (!fsSync.existsSync(fullPath)) {
@@ -194,6 +196,8 @@ async function createProfile(vrunner: VRunnerManager, refresh: () => void): Prom
 		await fs.writeFile(fullPath, content, 'utf8');
 		log.info(`Создан профиль запуска: ${fileName}`);
 		created = true;
+	} else {
+		profileId = existingId(profileId, vrunner.discoverEnvProfiles());
 	}
 	await vrunner.setActiveEnvProfileId(profileId);
 	refresh();
