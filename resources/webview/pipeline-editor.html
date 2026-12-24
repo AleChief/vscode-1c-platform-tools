@@ -811,6 +811,8 @@ window.addEventListener('keydown', (event) => {
 		return;
 	}
 	if (event.key !== 'Delete') { return; }
+	// В поле ввода клавиша правит текст, а не полотно
+	if (event.target instanceof Element && event.target.closest('input, textarea, select')) { return; }
 	const pipeline = current();
 	if (!pipeline) { return; }
 	if (selectedEdgeIndex >= 0) {
