@@ -18,22 +18,29 @@ const log = logger.scope('metadata');
  * @returns true, если каталог пуст, ещё не создан или очистка подтверждена
  */
 export async function confirmEmptyConfigurationRoot(workspaceRoot: string, cfRoot: string): Promise<boolean> {
-	// Каталога может ещё не быть
-	const entries = await fs.readdir(cfRoot).catch((): string[] => []);
+	let entries: string[];
+	try {
+		entries = await fs.readdir(cfRoot);
+	} catch (error) {
+		if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+			return true;
+		}
+		log.error(`не удалось прочитать каталог выгрузки ${cfRoot}: ${String(error)}`);
+		void vscode.window.showErrorMessage('Не удалось прочитать каталог выгрузки.');
+		return false;
+	}
 	if (entries.length === 0) {
 		return true;
 	}
 	if (entries.includes('.git') || entries.includes(PROJECT_FILE) || holdsOpenProject(cfRoot)) {
 		log.warn(`конфигурация не создана, в каталоге лежит проект или репозиторий Git: ${cfRoot}`);
-		void vscode.window.showWarningMessage(
-			'Конфигурация не создана. Каталог выгрузки пришлось бы очистить, а в нём лежит проект или репозиторий Git.'
-		);
+		void vscode.window.showWarningMessage('Выберите каталог без проекта или репозитория Git.');
 		return false;
 	}
 	const answer = await vscode.window.showWarningMessage(
-		`Каталог ${projectRelativePath(workspaceRoot, cfRoot)} не пуст. Всё его содержимое будет удалено. Продолжить?`,
+		`Удалить всё содержимое каталога «${projectRelativePath(workspaceRoot, cfRoot)}»?`,
 		{ modal: true },
-		'Продолжить'
+		'Удалить'
 	);
-	return answer === 'Продолжить';
+	return answer === 'Удалить';
 }

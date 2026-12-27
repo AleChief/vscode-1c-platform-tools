@@ -10,7 +10,7 @@ import { runWithProject } from '../../shared/workspaceProjects';
 suite('каталог новой конфигурации', () => {
 	let root: string;
 	let cfRoot: string;
-	let answer: string | undefined;
+	let accept: boolean;
 	let questions: string[];
 	let refusals: string[];
 
@@ -21,12 +21,12 @@ suite('каталог новой конфигурации', () => {
 		root = vscode.Uri.file(await fs.mkdtemp(path.join(os.tmpdir(), 'empty-cf-'))).fsPath;
 		cfRoot = path.join(root, 'src', 'cf');
 		await fs.mkdir(cfRoot, { recursive: true });
-		answer = 'Продолжить';
+		accept = true;
 		questions = [];
 		refusals = [];
-		mock.method(vscode.window, 'showWarningMessage', async (message: string, options?: vscode.MessageOptions) => {
+		mock.method(vscode.window, 'showWarningMessage', async (message: string, options: vscode.MessageOptions, action: string) => {
 			(options?.modal ? questions : refusals).push(message);
-			return options?.modal ? answer : undefined;
+			return options?.modal && accept ? action : undefined;
 		});
 	});
 
@@ -37,17 +37,25 @@ suite('каталог новой конфигурации', () => {
 
 	test('в пустом и в ещё не созданном каталоге вопросов нет', async () => {
 		assert.equal(await confirm(cfRoot), true);
+		assert.equal(await runWithProject(cfRoot, () => confirmEmptyConfigurationRoot(cfRoot, cfRoot)), true);
 		assert.equal(await confirm(path.join(root, 'новая')), true);
 		assert.deepEqual([...questions, ...refusals], []);
+	});
+
+	test('ошибка чтения не даёт разрешения на очистку', async () => {
+		const file = path.join(cfRoot, 'file');
+		await fs.writeFile(file, 'data');
+		mock.method(vscode.window, 'showErrorMessage', async () => undefined);
+		assert.equal(await confirm(file), false);
+		assert.deepEqual(questions, []);
 	});
 
 	test('непустой каталог выгрузки очищается только после подтверждения', async () => {
 		await fs.writeFile(path.join(cfRoot, 'Configuration.xml'), '');
 		assert.equal(await confirm(cfRoot), true);
-		answer = undefined;
+		accept = false;
 		assert.equal(await confirm(cfRoot), false);
 		assert.equal(questions.length, 2);
-		assert.match(questions[0], /^Каталог src\/cf не пуст/);
 		assert.deepEqual(refusals, []);
 	});
 
