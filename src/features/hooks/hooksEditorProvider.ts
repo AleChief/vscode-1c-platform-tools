@@ -11,12 +11,14 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { saveDocument, saveEditorText } from '../editors/saveDocument';
 import { logger } from '../../shared/logger';
 import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
 import { invalidateHooksCache, runHookPhaseDry } from '../../shared/commandHooks';
 import { readCommandCatalog, CommandCatalogEntry } from '../../shared/commandCatalog';
 import {
 	normalizeHooks,
+	parseHooks,
 	serializeHooks,
 	HOOKS_WILDCARD,
 	HooksModel,
@@ -46,6 +48,18 @@ interface EditorModel {
 	hooks: HooksModel['hooks'];
 	catalog: CommandCatalogEntry[];
 	error?: string;
+}
+
+/** Хуки документа или причина, по которой их не прочитать */
+function readDocument(document: vscode.TextDocument): { hooks: HooksModel['hooks']; error?: string } {
+	try {
+		return { hooks: parseHooks(document.getText()).hooks };
+	} catch (error) {
+		return {
+			hooks: {},
+			error: `Файл не читается: ${error instanceof Error ? error.message : String(error)}`,
+		};
+	}
 }
 
 export class HooksEditorProvider implements vscode.CustomTextEditorProvider {
@@ -99,7 +113,9 @@ export class HooksEditorProvider implements vscode.CustomTextEditorProvider {
 		webviewPanel.webview.options = { enableScripts: true };
 		webviewPanel.webview.html = await buildHtml(this.extensionUri);
 
+		let writing = false;
 		const post = (): void => {
+			if (writing) { return; }
 			void webviewPanel.webview.postMessage({ type: 'model', model: this.buildModel(document) });
 		};
 
@@ -117,7 +133,21 @@ export class HooksEditorProvider implements vscode.CustomTextEditorProvider {
 
 		webviewPanel.webview.onDidReceiveMessage(async (message: WebviewMessage) => {
 			if (message.type === 'save') {
-				await this.save(document, message.data);
+				if (readDocument(document).error !== undefined) {
+					// Запись идёт целиком и стёрла бы хуки, которых форма не видит
+					void webviewPanel.webview.postMessage({ type: 'saveFailed' });
+					return;
+				}
+				writing = true;
+				try {
+					await this.save(document, message.data);
+				} catch (error) {
+					log.error('Ошибка записи файла: ' + String(error));
+					void webviewPanel.webview.postMessage({ type: 'saveFailed', message: 'Не удалось сохранить файл. Проверьте доступ и повторите запись.' });
+					return;
+				} finally {
+					writing = false;
+				}
 				// Правка действует со следующей команды, а не после перезагрузки окна
 				invalidateHooksCache(hooksProjectRoot(document.uri));
 				void webviewPanel.webview.postMessage({ type: 'saved' });
@@ -128,10 +158,21 @@ export class HooksEditorProvider implements vscode.CustomTextEditorProvider {
 			}
 			if (message.type === 'dryRun') {
 				const root = hooksProjectRoot(document.uri);
-				await document.save();
+				try {
+					await saveDocument(document);
+				} catch (error) {
+					log.error('Ошибка записи перед проверкой: ' + String(error));
+					void webviewPanel.webview.postMessage({ type: 'saveFailed', message: 'Не удалось записать файл. Повторите проверку.' });
+					return;
+				}
 				invalidateHooksCache(root);
 				const result = await runHookPhaseDry(root, message.commandId, message.phase);
-				void webviewPanel.webview.postMessage({ type: 'dryRunResult', ...result });
+				void webviewPanel.webview.postMessage({
+					type: 'dryRunResult',
+					commandId: message.commandId,
+					phase: message.phase,
+					...result,
+				});
 				return;
 			}
 			if (message.type === 'pickCommand') {
@@ -165,20 +206,7 @@ export class HooksEditorProvider implements vscode.CustomTextEditorProvider {
 	 * @returns Модель с хуками и каталогом команд
 	 */
 	private buildModel(document: vscode.TextDocument): EditorModel {
-		const catalog = readCommandCatalog();
-		const text = document.getText().trim();
-		if (text === '') {
-			return { hooks: {}, catalog };
-		}
-		try {
-			return { hooks: normalizeHooks(JSON.parse(text)).hooks, catalog };
-		} catch (error) {
-			return {
-				hooks: {},
-				catalog,
-				error: `Файл не разбирается как JSON: ${error instanceof Error ? error.message : String(error)}`,
-			};
-		}
+		return { ...readDocument(document), catalog: readCommandCatalog() };
 	}
 
 	/**
@@ -189,13 +217,7 @@ export class HooksEditorProvider implements vscode.CustomTextEditorProvider {
 	 */
 	private async save(document: vscode.TextDocument, hooks: HooksModel['hooks']): Promise<void> {
 		const next = serializeHooks(normalizeHooks({ hooks }));
-		if (next === document.getText()) {
-			return;
-		}
-		const edit = new vscode.WorkspaceEdit();
-		edit.replace(document.uri, new vscode.Range(0, 0, document.lineCount, 0), next);
-		await vscode.workspace.applyEdit(edit);
-		await document.save();
+		await saveEditorText(document, next);
 	}
 }
 
