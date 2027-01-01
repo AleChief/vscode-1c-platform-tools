@@ -1142,18 +1142,22 @@ export function projectsSnapshot(): WorkspaceProjectsSnapshot {
 
 /**
  * Лежит ли в каталоге открытый проект или папка рабочей области, сам каталог тоже считается.
- * Ждёт конца обнаружения: до него вложенные проекты ещё не известны.
+ * Ждёт конца обнаружения: до него вложенные проекты ещё не известны. Ссылки раскрываются:
+ * каталог может вести к проекту по другому пути.
  *
  * @param directory - Абсолютный путь каталога, который собираются удалить или очистить
  * @returns true, если каталог трогать нельзя
  */
 export async function holdsOpenProject(directory: string): Promise<boolean> {
 	const found = await listProjects();
-	return [
+	const real = (dir: string) => fs.realpath(dir).catch(() => dir);
+	const target = await real(directory);
+	const roots = await Promise.all([
 		currentRoot(),
 		...found.map((project) => project.root),
 		...workspaceFolderRefs().map((folder) => folder.root),
-	].some((root) => root !== undefined && sameOrUnder(root, directory));
+	].filter((root) => root !== undefined).map(real));
+	return roots.some((root) => sameOrUnder(root, target));
 }
 
 /** В окне есть хотя бы один проект. */

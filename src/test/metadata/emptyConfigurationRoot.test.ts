@@ -79,6 +79,16 @@ suite('каталог новой конфигурации', () => {
 		assert.deepEqual(questions, []);
 	});
 
+	test('ссылка на каталог с открытым проектом не очищается', async () => {
+		const app = path.join(root, 'apps', 'app');
+		await fs.mkdir(app, { recursive: true });
+		const link = path.join(root, 'link');
+		await fs.symlink(path.dirname(app), link, 'junction');
+		assert.equal(await runWithProject(app, () => confirmEmptyConfigurationRoot(app, link)), false);
+		assert.equal(refusals.length, 1);
+		assert.deepEqual(questions, []);
+	});
+
 	test('каталог с проектом, который ещё не обнаружен, не очищается', async () => {
 		const nested = path.join(root, 'other', 'app');
 		await fs.mkdir(nested, { recursive: true });
