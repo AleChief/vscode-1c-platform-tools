@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { mock } from 'node:test';
 import * as vscode from 'vscode';
 import { confirmEmptyConfigurationRoot } from '../../features/metadata/emptyConfigurationRoot';
-import { runWithProject } from '../../shared/workspaceProjects';
+import { refreshProjects, runWithProject } from '../../shared/workspaceProjects';
 
 suite('каталог новой конфигурации', () => {
 	let root: string;
@@ -77,6 +77,23 @@ suite('каталог новой конфигурации', () => {
 		assert.equal(await confirm(cfRoot), false);
 		assert.equal(refusals.length, 1);
 		assert.deepEqual(questions, []);
+	});
+
+	test('каталог с проектом, который ещё не обнаружен, не очищается', async () => {
+		const nested = path.join(root, 'other', 'app');
+		await fs.mkdir(nested, { recursive: true });
+		await fs.writeFile(path.join(nested, 'packagedef'), '');
+		mock.getter(vscode.workspace, 'workspaceFolders', () => [{ uri: vscode.Uri.file(root), name: 'root', index: 0 }]);
+		const detection = refreshProjects();
+		try {
+			assert.equal(await confirm(path.dirname(nested)), false);
+			assert.equal(refusals.length, 1);
+			assert.deepEqual(questions, []);
+		} finally {
+			await detection;
+			mock.restoreAll();
+			await refreshProjects();
+		}
 	});
 
 	for (const name of ['.git', 'packagedef']) {

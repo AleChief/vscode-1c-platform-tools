@@ -1142,15 +1142,17 @@ export function projectsSnapshot(): WorkspaceProjectsSnapshot {
 
 /**
  * Лежит ли в каталоге открытый проект или папка рабочей области, сам каталог тоже считается.
+ * Ждёт конца обнаружения: до него вложенные проекты ещё не известны.
  *
  * @param directory - Абсолютный путь каталога, который собираются удалить или очистить
  * @returns true, если каталог трогать нельзя
  */
-export function holdsOpenProject(directory: string): boolean {
+export async function holdsOpenProject(directory: string): Promise<boolean> {
+	const found = await listProjects();
 	return [
 		currentRoot(),
-		...projectsSnapshot().projects.map((project) => project.root),
-		...(vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath),
+		...found.map((project) => project.root),
+		...workspaceFolderRefs().map((folder) => folder.root),
 	].some((root) => root !== undefined && sameOrUnder(root, directory));
 }
 

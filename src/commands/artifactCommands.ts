@@ -499,7 +499,7 @@ export class ArtifactCommands extends BaseCommand {
 	async delete(artifactUri: vscode.Uri): Promise<void> {
 		const target = artifactUri.fsPath;
 		const name = path.basename(target);
-		if (holdsOpenProject(target)) {
+		if (await holdsOpenProject(target)) {
 			void vscode.window.showWarningMessage(`В каталоге «${name}» лежит открытый проект. Из панели он не удаляется.`);
 			return;
 		}
